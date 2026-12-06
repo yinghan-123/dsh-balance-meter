@@ -1,0 +1,145 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+
+import {
+  addUsage,
+  createBucket,
+  dayKey,
+  estimateCost,
+  monthKey,
+  sumFlat,
+  usageOfEvent,
+} from '../lib/aggregate.js'
+import { createUsageStore, normalizeConfig } from '../lib/store.js'
+
+function assistantEvent(seq, time, input, output, extra = {}) {
+  return {
+    type: 'assistant/message',
+    seq,
+    time,
+    data: {
+      usage: { inputTokens: input, outputTokens: output, ...extra },
+      message: { source: { provider: 'deepseek', model: 'deepseek-chat' } },
+    },
+  }
+}
+
+test('addUsage 累加 token 并按模型归类', () => {
+  const bucket = createBucket()
+  addUsage(bucket, { provider: 'deepseek', model: 'deepseek-chat', usage: { inputTokens: 100, outputTokens: 20 } })
+  addUsage(bucket, { provider: 'deepseek', model: 'deepseek-chat', usage: { inputTokens: 50, outputTokens: 5 } })
+  addUsage(bucket, { provider: 'other', model: 'm1', usage: { inputTokens: 7, outputTokens: 3 } })
+
+  assert.equal(bucket.input, 157)
+  assert.equal(bucket.output, 28)
+  assert.equal(bucket.calls, 3)
+  assert.equal(bucket.byModel['deepseek/deepseek-chat'].input, 150)
+  assert.equal(bucket.byModel['other/m1'].output, 3)
+})
+
+test('usageOfEvent 只认 assistant/message 且带 usage 的事件', () => {
+  assert.equal(usageOfEvent({ type: 'tool/result', data: {} }), null)
+  assert.equal(usageOfEvent({ type: 'assistant/message', data: {} }), null)
+  const entry = usageOfEvent(assistantEvent(3, 1_000, 10, 2))
+  assert.equal(entry.provider, 'deepseek')
+  assert.equal(entry.model, 'deepseek-chat')
+  assert.equal(entry.seq, 3)
+})
+
+test('dayKey / monthKey 用本地日期', () => {
+  const noon = new Date(2026, 11, 6, 12, 0, 0).getTime()
+  assert.equal(dayKey(noon), '2026-12-06')
+  assert.equal(monthKey('2026-12-06'), '2026-12')
+})
+
+test('estimateCost 按未命中/命中/输出分别计价', () => {
+  const cost = estimateCost(
+    { input: 1_000_000, output: 1_000_000, cacheRead: 400_000, cacheWrite: 0 },
+    { cacheHit: 0.2, cacheMiss: 2, output: 3 },
+  )
+  // 600k 未命中 * 2 + 400k 命中 * 0.2 + 1M 输出 * 3 = 1.2 + 0.08 + 3 = 4.28
+  assert.equal(cost, 4.28)
+})
+
+test('store 扫描后能给出今日/全部/会话与模型拆分', async () => {
+  const now = Date.now()
+  const sessions = {
+    s1: [assistantEvent(1, now, 1_000_000, 100_000)],
+    s2: [assistantEvent(1, now - 3 * 24 * 3600 * 1000, 500_000, 50_000)],
+  }
+  const query = {
+    async listSessions() {
+      return Object.keys(sessions).map((id) => ({ header: { id }, live: false, persisted: true }))
+    },
+    async readSession(id) {
+      return { session: { id }, events: sessions[id] }
+    },
+  }
+  const store = createUsageStore({
+    getSessionQuery: () => query,
+    getAccount: () => undefined,
+    config: normalizeConfig({}),
+  })
+
+  const summary = await store.summary({ sessionId: 's1' })
+  assert.equal(summary.session.input, 1_000_000)
+  assert.equal(summary.session.output, 100_000)
+  assert.equal(summary.total.input, 1_500_000)
+  assert.equal(summary.today.input, 1_000_000)
+  assert.equal(summary.byModel[0].key, 'deepseek/deepseek-chat')
+  assert.equal(summary.byModel[0].input, 1_500_000)
+  assert.equal(summary.balance.status, 'signed-out')
+  assert.equal(summary.history.length, 2)
+  // inputTokens 被当作含缓存输入的总额：缓存未命中按全价算，命中为 0。
+  const expected = (1_500_000 * 2 + 150_000 * 3) / 1_000_000
+  assert.ok(Math.abs(summary.total.cost - expected) < 1e-6)
+})
+
+test('增量事件按 seq 去重，不会重复计费', async () => {
+  const now = Date.now()
+  const events = [assistantEvent(1, now, 100, 10)]
+  const query = {
+    async listSessions() {
+      return [{ header: { id: 's1' } }]
+    },
+    async readSession() {
+      return { events }
+    },
+  }
+  const store = createUsageStore({
+    getSessionQuery: () => query,
+    getAccount: () => undefined,
+    config: normalizeConfig({}),
+  })
+  await store.summary({})
+  // 同一条事件再来一次（扫描 + 增量竞态）不应该重复累加
+  store.onSessionEvent({ id: 's1' }, events[0])
+  // 新的一条应该累加
+  store.onSessionEvent({ id: 's1' }, assistantEvent(2, now, 200, 20))
+  const summary = await store.summary({})
+  assert.equal(summary.total.input, 300)
+  assert.equal(summary.total.output, 30)
+})
+
+test('normalizeConfig 提供安全默认值', () => {
+  const config = normalizeConfig({ price: { output: 5 }, maxSessions: 0 })
+  assert.equal(config.price.output, 5)
+  assert.equal(config.price.cacheMiss, 2)
+  assert.equal(config.maxSessions, 800)
+  assert.equal(config.historyDays, 30)
+})
+
+test('sumFlat 汇总多个账本', () => {
+  const a = createBucket()
+  addUsage(a, { usage: { inputTokens: 10, outputTokens: 1 } })
+  const b = createBucket()
+  addUsage(b, { usage: { inputTokens: 20, outputTokens: 2 } })
+  assert.deepEqual(sumFlat(a, b), {
+    input: 30,
+    output: 3,
+    cacheRead: 0,
+    cacheWrite: 0,
+    reasoning: 0,
+    calls: 2,
+  })
+})
