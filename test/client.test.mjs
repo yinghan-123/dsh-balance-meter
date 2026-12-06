@@ -99,9 +99,8 @@ test('apply 把胶囊、侧栏入口、面板三处注册进对应槽位', async
   ctx.effect = originalEffect
 })
 
-test('每轮与每条消息的用量组件在无数据时给出占位', async () => {
-  const record = await loadClientBundle()
-  const React = {
+function recordingReact() {
+  return {
     createElement: (type, props, ...children) => ({ type, props: props ?? {}, children: children.flat() }),
     useReducer: (init) => [init, () => {}],
     useState: (init) => [typeof init === 'function' ? init() : init, () => {}],
@@ -109,8 +108,29 @@ test('每轮与每条消息的用量组件在无数据时给出占位', async ()
     useCallback: (fn) => fn,
     useRef: (value) => ({ current: value }),
   }
+}
+
+function payloadWith(turns, steps) {
+  const empty = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, reasoning: 0, calls: 0, cost: 0 }
+  return {
+    turns,
+    steps,
+    session: empty,
+    today: empty,
+    month: empty,
+    total: empty,
+    history: [],
+    byModel: [],
+    balance: { status: 'signed-out', source: 'none' },
+    price: { cacheHit: 0.2, cacheMiss: 2, output: 3 },
+    debug: { services: { version: 'test' } },
+  }
+}
+
+test('每轮与每条消息的用量组件在无数据时安静返回 null', async () => {
+  const record = await loadClientBundle()
   const exports = record.factory((id) => {
-    if (id === 'react') return React
+    if (id === 'react') return recordingReact()
     throw new Error(`unexpected require: ${id}`)
   })
   globalThis.fetch = async () => ({ ok: false, status: 503, json: async () => ({}) })
@@ -135,13 +155,66 @@ test('每轮与每条消息的用量组件在无数据时给出占位', async ()
 
   const turnUsage = components.get('conversation.chat.turnTail')
   const stepUsage = components.get('conversation.chat.assistant-actions')
-  const turnTree = JSON.stringify(turnUsage({ turn: 1, seq: 10, sessionId: 's1' }))
-  assert.match(turnTree, /本轮 —/)
-  assert.match(turnTree, /第 1 轮未匹配/)
-  const stepTree = JSON.stringify(stepUsage({ messageId: 'msg-a', sessionId: 's1' }))
-  assert.match(stepTree, /data-balance-step-usage/)
+  assert.equal(turnUsage({ turn: 1, seq: 10, sessionId: 's1' }), null)
+  assert.equal(stepUsage({ messageId: 'msg-a', sessionId: 's1' }), null)
   // TurnLocation 也可能是对象形态，不能抛错。
-  assert.match(JSON.stringify(turnUsage({ turn: { turn: 2 }, seq: 11, sessionId: 's1' })), /第 2 轮/)
+  assert.equal(turnUsage({ turn: { turn: 2 }, seq: 11, sessionId: 's1' }), null)
+})
+
+test('单条轮只在轮尾显示，多条轮才显示每条', async () => {
+  const record = await loadClientBundle()
+  const exports = record.factory((id) => {
+    if (id === 'react') return recordingReact()
+    throw new Error(`unexpected require: ${id}`)
+  })
+  globalThis.fetch = async () => ({
+    ok: true,
+    status: 200,
+    json: async () =>
+      payloadWith(
+        [
+          { turn: 1, input: 100, output: 10, cost: 0.001, calls: 1 },
+          { turn: 2, input: 300, output: 30, cost: 0.003, calls: 2 },
+        ],
+        [
+          { messageId: 'm1', turn: 1, input: 100, output: 10, cost: 0.001 },
+          { messageId: 'm2', turn: 2, input: 200, output: 20, cost: 0.002 },
+          { messageId: 'm3', turn: 2, input: 100, output: 10, cost: 0.001 },
+        ],
+      ),
+  })
+
+  const components = new Map()
+  const disposers = []
+  const ctx = {
+    slots: {
+      inject: (_name, callback) => callback(),
+      register: (spec, component) => {
+        components.set(spec.name, component)
+        return () => {}
+      },
+    },
+    effect: (callback) => {
+      const dispose = callback()
+      if (typeof dispose === 'function') disposers.push(dispose)
+    },
+  }
+  exports.apply(ctx)
+  // 等 dataStore 的首轮 fetch 落地。
+  await new Promise((resolve) => setTimeout(resolve, 30))
+  for (const dispose of disposers) dispose()
+
+  const turnUsage = components.get('conversation.chat.turnTail')
+  const stepUsage = components.get('conversation.chat.assistant-actions')
+
+  // 第 1 轮只有一条回复：轮尾显示合计，单条不再重复。
+  assert.match(JSON.stringify(turnUsage({ turn: 1, sessionId: 's1' })), /本轮/)
+  assert.equal(stepUsage({ messageId: 'm1', sessionId: 's1' }), null)
+
+  // 第 2 轮有两条回复：轮尾合计 + 每条各自的数字。
+  assert.match(JSON.stringify(turnUsage({ turn: 2, sessionId: 's1' })), /本轮/)
+  assert.match(JSON.stringify(stepUsage({ messageId: 'm2', sessionId: 's1' })), /data-balance-step-usage/)
+  assert.match(JSON.stringify(stepUsage({ messageId: 'm3', sessionId: 's1' })), /data-balance-step-usage/)
 })
 
 test('胶囊组件能渲染出余额与用量文本', async () => {
