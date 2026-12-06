@@ -86,6 +86,8 @@ test('apply 把胶囊、侧栏入口、面板三处注册进对应槽位', async
   const specs = registrations.filter((item) => item.spec).map((item) => item.spec.name)
   assert.deepEqual(specs, [
     'conversation.input.dock',
+    'conversation.chat.turnTail',
+    'conversation.chat.assistant-actions',
     'sidebar.footer.action',
     'shell.overlay',
   ])
@@ -95,6 +97,48 @@ test('apply 把胶囊、侧栏入口、面板三处注册进对应槽位', async
   }
   for (const dispose of disposers) dispose()
   ctx.effect = originalEffect
+})
+
+test('每轮与每条消息的用量组件在无数据时安静返回 null', async () => {
+  const record = await loadClientBundle()
+  const React = {
+    createElement: () => ({}),
+    useReducer: (init) => [init, () => {}],
+    useState: (init) => [typeof init === 'function' ? init() : init, () => {}],
+    useEffect() {},
+    useCallback: (fn) => fn,
+    useRef: (value) => ({ current: value }),
+  }
+  const exports = record.factory((id) => {
+    if (id === 'react') return React
+    throw new Error(`unexpected require: ${id}`)
+  })
+  globalThis.fetch = async () => ({ ok: false, status: 503, json: async () => ({}) })
+
+  const components = new Map()
+  const disposers = []
+  const ctx = {
+    slots: {
+      inject: (_name, callback) => callback(),
+      register: (spec, component) => {
+        components.set(spec.name, component)
+        return () => {}
+      },
+    },
+    effect: (callback) => {
+      const dispose = callback()
+      if (typeof dispose === 'function') disposers.push(dispose)
+    },
+  }
+  exports.apply(ctx)
+  for (const dispose of disposers) dispose()
+
+  const turnUsage = components.get('conversation.chat.turnTail')
+  const stepUsage = components.get('conversation.chat.assistant-actions')
+  assert.equal(turnUsage({ turn: 1, seq: 10, sessionId: 's1' }), null)
+  assert.equal(stepUsage({ messageId: 'msg-a', sessionId: 's1' }), null)
+  // TurnLocation 也可能是对象形态，不能抛错。
+  assert.equal(turnUsage({ turn: { turn: 2 }, seq: 11, sessionId: 's1' }), null)
 })
 
 test('胶囊组件能渲染出余额与用量文本', async () => {

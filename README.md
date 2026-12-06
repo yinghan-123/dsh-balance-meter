@@ -13,6 +13,8 @@ DeepSeek Harness 的**余额与用量**插件：输入框下方一条常驻胶�
 | 位置 | 内容 |
 | --- | --- |
 | 输入框下方胶囊 | `¥12.34 · 会话 12.3k tok · ≈¥0.02` |
+| 每轮对话尾部 | `本轮 12.3k tok · ≈¥0.02`（该轮所有请求合计） |
+| 每条助手消息的动作行 | `3.1k tok · ¥0.004`（这一条消息的用量，悬停看输入/输出/缓存明细） |
 | 侧栏底部「¥ 余额」 | 打开右侧用量面板 |
 | 右侧面板 | 余额卡片、本会话/今日/本月/全部四格、近 14 天柱状图、按模型拆分、刷新 |
 
@@ -56,7 +58,7 @@ lib/index.js      Host 入口（cordis 插件）：预热扫描、增量监听�
 lib/store.js      用量账本：扫描会话日志、seq 去重、余额解析、summary 组装
 lib/aggregate.js  纯函数：usage 提取、按日/模型累加、费用估算
 lib/route.js      只读路由 GET /dsh-balance-meter/api/summary?session=<id>
-lib/client.js     浏览器半（手写 __ModuleLoader__ CJS 形态，无构建）
+lib/client.js     浏览器半（手写 __ModuleLoader__ CJS 形态，无构建）：胶囊、每轮尾部、每条消息动作行、侧栏入口与面板
 test/             node --test：账本逻辑 + 客户端注册/渲染
 ```
 

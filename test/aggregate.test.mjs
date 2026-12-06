@@ -12,14 +12,19 @@ import {
 } from '../lib/aggregate.js'
 import { createUsageStore, normalizeConfig } from '../lib/store.js'
 
-function assistantEvent(seq, time, input, output, extra = {}) {
+function assistantEvent(seq, time, input, output, extra = {}, meta = {}) {
   return {
     type: 'assistant/message',
     seq,
     time,
     data: {
+      turn: meta.turn ?? 1,
+      step: meta.step ?? 1,
       usage: { inputTokens: input, outputTokens: output, ...extra },
-      message: { source: { provider: 'deepseek', model: 'deepseek-chat' } },
+      message: {
+        id: meta.id ?? `msg-${seq}`,
+        source: { provider: 'deepseek', model: 'deepseek-chat' },
+      },
     },
   }
 }
@@ -119,6 +124,41 @@ test('增量事件按 seq 去重，不会重复计费', async () => {
   const summary = await store.summary({})
   assert.equal(summary.total.input, 300)
   assert.equal(summary.total.output, 30)
+})
+
+test('store 记录每轮与每条消息的用量', async () => {
+  const now = Date.now()
+  const events = [
+    assistantEvent(1, now, 100, 10, {}, { turn: 1, step: 1, id: 'msg-a' }),
+    assistantEvent(2, now, 200, 20, {}, { turn: 1, step: 2, id: 'msg-b' }),
+    assistantEvent(3, now, 300, 30, {}, { turn: 2, step: 1, id: 'msg-c' }),
+  ]
+  const query = {
+    async listSessions() {
+      return [{ header: { id: 's1' } }]
+    },
+    async readSession() {
+      return { events }
+    },
+  }
+  const store = createUsageStore({
+    getSessionQuery: () => query,
+    getAccount: () => undefined,
+    config: normalizeConfig({}),
+  })
+  const summary = await store.summary({ sessionId: 's1' })
+  assert.equal(summary.turns.length, 2)
+  assert.equal(summary.turns[0].turn, 1)
+  assert.equal(summary.turns[0].input, 300)
+  assert.equal(summary.turns[1].input, 300)
+  assert.equal(summary.steps.length, 3)
+  assert.equal(summary.steps[0].messageId, 'msg-a')
+  assert.equal(summary.steps[0].input, 100)
+  assert.ok(summary.steps[0].cost > 0)
+  // 不传 session 时不返回逐轮/逐条明细（胶囊用不到）。
+  const global = await store.summary({})
+  assert.deepEqual(global.turns, [])
+  assert.deepEqual(global.steps, [])
 })
 
 test('normalizeConfig 提供安全默认值', () => {
