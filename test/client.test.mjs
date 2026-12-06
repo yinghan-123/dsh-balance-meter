@@ -99,10 +99,10 @@ test('apply 把胶囊、侧栏入口、面板三处注册进对应槽位', async
   ctx.effect = originalEffect
 })
 
-test('每轮与每条消息的用量组件在无数据时安静返回 null', async () => {
+test('每轮与每条消息的用量组件在无数据时给出占位', async () => {
   const record = await loadClientBundle()
   const React = {
-    createElement: () => ({}),
+    createElement: (type, props, ...children) => ({ type, props: props ?? {}, children: children.flat() }),
     useReducer: (init) => [init, () => {}],
     useState: (init) => [typeof init === 'function' ? init() : init, () => {}],
     useEffect() {},
@@ -135,10 +135,13 @@ test('每轮与每条消息的用量组件在无数据时安静返回 null', asy
 
   const turnUsage = components.get('conversation.chat.turnTail')
   const stepUsage = components.get('conversation.chat.assistant-actions')
-  assert.equal(turnUsage({ turn: 1, seq: 10, sessionId: 's1' }), null)
-  assert.equal(stepUsage({ messageId: 'msg-a', sessionId: 's1' }), null)
+  const turnTree = JSON.stringify(turnUsage({ turn: 1, seq: 10, sessionId: 's1' }))
+  assert.match(turnTree, /本轮 —/)
+  assert.match(turnTree, /第 1 轮未匹配/)
+  const stepTree = JSON.stringify(stepUsage({ messageId: 'msg-a', sessionId: 's1' }))
+  assert.match(stepTree, /data-balance-step-usage/)
   // TurnLocation 也可能是对象形态，不能抛错。
-  assert.equal(turnUsage({ turn: { turn: 2 }, seq: 11, sessionId: 's1' }), null)
+  assert.match(JSON.stringify(turnUsage({ turn: { turn: 2 }, seq: 11, sessionId: 's1' })), /第 2 轮/)
 })
 
 test('胶囊组件能渲染出余额与用量文本', async () => {
