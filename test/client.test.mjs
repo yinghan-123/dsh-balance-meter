@@ -86,7 +86,6 @@ test('apply 把胶囊、侧栏入口、面板三处注册进对应槽位', async
   const specs = registrations.filter((item) => item.spec).map((item) => item.spec.name)
   assert.deepEqual(specs, [
     'conversation.input.dock',
-    'conversation.chat.turnTail',
     'conversation.chat.assistant-actions',
     'sidebar.footer.action',
     'shell.overlay',
@@ -127,7 +126,7 @@ function payloadWith(turns, steps) {
   }
 }
 
-test('每轮与每条消息的用量组件在无数据时安静返回 null', async () => {
+test('每条消息的用量组件在无数据时安静返回 null', async () => {
   const record = await loadClientBundle()
   const exports = record.factory((id) => {
     if (id === 'react') return recordingReact()
@@ -153,15 +152,13 @@ test('每轮与每条消息的用量组件在无数据时安静返回 null', asy
   exports.apply(ctx)
   for (const dispose of disposers) dispose()
 
-  const turnUsage = components.get('conversation.chat.turnTail')
   const stepUsage = components.get('conversation.chat.assistant-actions')
-  assert.equal(turnUsage({ turn: 1, seq: 10, sessionId: 's1' }), null)
   assert.equal(stepUsage({ messageId: 'msg-a', sessionId: 's1' }), null)
-  // TurnLocation 也可能是对象形态，不能抛错。
-  assert.equal(turnUsage({ turn: { turn: 2 }, seq: 11, sessionId: 's1' }), null)
+  // 缺失 messageId 也不能抛错。
+  assert.equal(stepUsage({ sessionId: 's1' }), null)
 })
 
-test('单条轮只在轮尾显示，多条轮才显示每条', async () => {
+test('每条最终回复都显示自己的用量', async () => {
   const record = await loadClientBundle()
   const exports = record.factory((id) => {
     if (id === 'react') return recordingReact()
@@ -204,17 +201,15 @@ test('单条轮只在轮尾显示，多条轮才显示每条', async () => {
   await new Promise((resolve) => setTimeout(resolve, 30))
   for (const dispose of disposers) dispose()
 
-  const turnUsage = components.get('conversation.chat.turnTail')
   const stepUsage = components.get('conversation.chat.assistant-actions')
-
-  // 第 1 轮只有一条回复：轮尾显示合计，单条不再重复。
-  assert.match(JSON.stringify(turnUsage({ turn: 1, sessionId: 's1' })), /本轮/)
-  assert.equal(stepUsage({ messageId: 'm1', sessionId: 's1' }), null)
-
-  // 第 2 轮有两条回复：轮尾合计 + 每条各自的数字。
-  assert.match(JSON.stringify(turnUsage({ turn: 2, sessionId: 's1' })), /本轮/)
-  assert.match(JSON.stringify(stepUsage({ messageId: 'm2', sessionId: 's1' })), /data-balance-step-usage/)
-  assert.match(JSON.stringify(stepUsage({ messageId: 'm3', sessionId: 's1' })), /data-balance-step-usage/)
+  // 不论该轮有几条回复，每条都有自己的数字；轮级合计不再单独占一行。
+  for (const messageId of ['m1', 'm2', 'm3']) {
+    const tree = JSON.stringify(stepUsage({ messageId, sessionId: 's1' }))
+    assert.match(tree, /data-balance-step-usage/)
+    assert.match(tree, /tok/)
+  }
+  // 不存在的消息安静返回 null。
+  assert.equal(stepUsage({ messageId: 'nope', sessionId: 's1' }), null)
 })
 
 test('胶囊组件能渲染出余额与用量文本', async () => {
