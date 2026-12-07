@@ -48,7 +48,7 @@ test('client bundle 注册为 dsh-balance-meter', async () => {
   assert.equal(typeof record.factory, 'function')
 })
 
-test('apply 把胶囊、侧栏入口、面板三处注册进对应槽位', async () => {
+test('apply 把胶囊、每条用量、底部入口、面板四处注册进对应槽位', async () => {
   globalThis.fetch = async () => ({ ok: false, status: 503, json: async () => ({}) })
   const record = await loadClientBundle()
   const exports = record.factory(fakeRequire())
@@ -87,7 +87,7 @@ test('apply 把胶囊、侧栏入口、面板三处注册进对应槽位', async
   assert.deepEqual(specs, [
     'conversation.input.dock',
     'conversation.chat.assistant-actions',
-    'sidebar.footer.action',
+    'conversation.composer.dock',
     'shell.overlay',
   ])
   for (const item of registrations.filter((entry) => entry.spec)) {
