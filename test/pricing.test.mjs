@@ -8,6 +8,8 @@ import {
   createSplit,
   addToSplit,
   isPeakHour,
+  nextSwitch,
+  peakState,
   priceFor,
 } from '../lib/pricing.js'
 
@@ -73,4 +75,34 @@ test('显式统一价不分峰谷', () => {
   const price = priceFor('deepseek/deepseek-chat', { price: { cacheHit: 0, cacheMiss: 3, output: 0 } })
   assert.equal(price.flat, true)
   assert.equal(costOfSplit(split, price), 6) // 2M * 3 / 1M，不乘峰谷
+})
+
+test('峰谷状态与下次切换时间', () => {
+  // 2026-12-07 周一 10:00 北京时间（UTC 02:00）——高峰，下次切到 12:00
+  const t1 = Date.UTC(2026, 11, 7, 2, 0)
+  const st1 = peakState(t1)
+  assert.equal(st1.isPeak, true)
+  assert.equal(st1.nextSwitchAt, Date.UTC(2026, 11, 7, 4, 0))
+  assert.equal(st1.remainMs, 2 * 3600 * 1000)
+
+  // 周一 12:30 ——午休空闲，下次 14:00 进高峰
+  const t2 = Date.UTC(2026, 11, 7, 4, 30)
+  const st2 = peakState(t2)
+  assert.equal(st2.isPeak, false)
+  assert.equal(st2.nextSwitchAt, Date.UTC(2026, 11, 7, 6, 0))
+
+  // 周五 20:00 ——空闲，下一次切换要等到下周一 09:00
+  const t3 = Date.UTC(2026, 11, 11, 12, 0)
+  const st3 = peakState(t3)
+  assert.equal(st3.isPeak, false)
+  assert.equal(st3.nextSwitchAt, Date.UTC(2026, 11, 14, 1, 0))
+})
+
+test('节假日整天算空闲，切换顺延到工作日', () => {
+  // 2026-12-07 周一 10:00，若当天是法定节假日 → 空闲，下次切到 12-08 周二 09:00
+  const t = Date.UTC(2026, 11, 7, 2, 0)
+  const st = peakState(t, ['2026-12-07'])
+  assert.equal(st.isPeak, false)
+  assert.equal(st.nextSwitchAt, Date.UTC(2026, 11, 8, 1, 0))
+  assert.equal(nextSwitch(t, ['2026-12-07']), Date.UTC(2026, 11, 8, 1, 0))
 })
