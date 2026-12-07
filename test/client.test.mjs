@@ -48,7 +48,7 @@ test('client bundle 注册为 dsh-balance-meter', async () => {
   assert.equal(typeof record.factory, 'function')
 })
 
-test('apply 把每条用量、底部入口、面板三处注册进对应槽位', async () => {
+test('apply 注册每条用量、覆盖原生统计、底部入口与面板', async () => {
   globalThis.fetch = async () => ({ ok: false, status: 503, json: async () => ({}) })
   const record = await loadClientBundle()
   const exports = record.factory(fakeRequire())
@@ -87,10 +87,19 @@ test('apply 把每条用量、底部入口、面板三处注册进对应槽位',
   assert.deepEqual(specs, [
     'conversation.chat.assistant-actions',
     'conversation.composer.dock',
+    'conversation.composer.dock',
     'shell.overlay',
   ])
+  // composer.dock 的两次注册：先覆盖官方 stats cell，再挂自己的入口。
+  const dockIds = registrations
+    .filter((item) => item.spec?.name === 'conversation.composer.dock')
+    .map((item) => item.spec.id)
+  assert.deepEqual(dockIds, ['stats', 'balance-meter'])
+  const statsComponent = registrations.find((item) => item.spec?.id === 'stats')?.component
+  assert.equal(statsComponent(), null)
   for (const item of registrations.filter((entry) => entry.spec)) {
-    assert.match(item.spec.id, /^balance-meter/)
+    // stats 是刻意复用的官方 cell id，其余是自己的 id。
+    assert.match(item.spec.id, /^(stats$|balance-meter)/)
     assert.equal(typeof item.component, 'function')
   }
   for (const dispose of disposers) dispose()
