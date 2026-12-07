@@ -4,7 +4,7 @@ DeepSeek Harness 的**余额与用量**插件：输入框下方一条常驻胶�
 
 - **余额**：优先复用 DSH 已登录的 DeepSeek 账户（`deepseekAccount.getBalance`），显示充值余额与赠送余额；没登录时可以配对 `apiKey` 走官方 `/user/balance`。
 - **用量**：本会话 / 今日 / 本月 / 全部历史，token 分输入、输出、缓存命中、缓存写入、推理；按模型拆分；近 14 天柱状图。
-- **费用**：按可配置单价估算（默认缓存命中 ¥0.2/M、未命中 ¥2/M、输出 ¥3/M），面板里会写明这是估算值。
+- **费用**：按 **DeepSeek 官方现价** 计费 —— 不同模型不同单价、缓存命中/未命中/输出分开算，并按北京时间区分高峰/空闲（空闲价 = 高峰价的一半，高峰为工作日 9:00-12:00、14:00-18:00，其余时段含周末与法定节假日全天空闲）。没有价格的第三方模型只统计 token，不编金额。
 
 数据全部本地计算：Host 侧启动时扫一遍本地会话日志（`sessionQuery`），之后靠 `session/event` 增量累加，**不联网、不上传**；唯一的外呼是余额查询（账户服务或你配的 API Key）。
 
@@ -43,10 +43,13 @@ config:
   maxSessions: 800               # 首次全量扫描最多读多少个会话
   historyDays: 30                # 面板「近 14 天」以外的历史窗口
   topModels: 8
-  price:
-    cacheHit: 0.2                # 元 / 百万 token
-    cacheMiss: 2
-    output: 3
+  holidays: []                   # 法定节假日（北京时间 YYYY-MM-DD），按空闲价
+  priceOverrides:                # 覆盖单个模型的官方价（元/百万 token，不分峰谷）
+    deepseek/deepseek-flash: { cacheHit: 0.02, cacheMiss: 1, output: 4 }
+  # price:                       # 可选：显式统一价，覆盖所有模型且不分峰谷
+  #   cacheHit: 0.2
+  #   cacheMiss: 2
+  #   output: 3
 ```
 
 全部字段都有默认值，`config: {}` 即可用。
@@ -64,7 +67,9 @@ test/             node --test：账本逻辑 + 客户端注册/渲染
 
 ## 口径
 
-- `input` 按 provider 给的 `inputTokens` 原样累加；估算费用时把 `cacheReadTokens` 视作命中部分、其余视作未命中。
+- `input` 按 provider 给的 `inputTokens` 原样累加；计费时把 `cacheReadTokens` 视作命中部分、其余视作未命中。
+- 价格来自 DeepSeek 官方「模型 & 价格」页（2026-12 抓取）：`deepseek-flash` 空闲 0.02/1/4、`deepseek-v4-pro` 空闲 0.15/4.5/13.5（缓存命中/未命中/输出，元每百万 token），高峰 ×2。旧模型名（`deepseek-chat`、`deepseek-reasoner`、`deepseek-v4-flash`）按官方脚注并入 flash。
+- 每条消息按它**自己发生的时间**判定峰谷，所以同一天的金额会随峰谷变化；法定节假日列表默认空，可自行配置。
 - 「全部历史」只覆盖本机保留的会话日志；`maxSessions` 默认 800，超出部分不参与统计。
 - 会话被归档/删除后，下次启动扫描就不再计入。
 

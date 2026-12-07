@@ -6,14 +6,25 @@
 #   * 两行同名是刻意的：缺了顶层行插件虽然能加载，但 config 无法从界面修改；
 #     缺了 insert 行则插件根本不会进入组合。
 #
-# config 全部有默认值，留空 `{}` 即可。可调项：
+# config 全部有默认值，留空 `{}` 即可。
+#
+# 默认按 DeepSeek 官方现价计费（见 lib/pricing.js）：
+#   deepseek-flash   缓存命中 0.02/0.04、未命中 1/2、输出 4/8（空闲/高峰，元每百万 token）
+#   deepseek-v4-pro  缓存命中 0.15/0.30、未命中 4.5/9.0、输出 13.5/27.0
+#   高峰 = 北京时间周一至周五 9:00-12:00、14:00-18:00；其余时段（含午休、夜间、周末、
+#   法定节假日全天）都是空闲价，即高峰的一半。
+#
+# 可调项：
 #
 #   apiKey: ""                 # 没登录 DeepSeek 账户时，填 API Key 走官方 /user/balance
 #   apiBase: https://api.deepseek.com
 #   maxSessions: 800           # 首次全量扫描最多读多少个会话
 #   historyDays: 30            # 面板「近 N 天」柱状图的天数
 #   topModels: 8               # 按模型拆分最多显示几个
-#   price:                     # 估算单价（元 / 百万 token）
+#   holidays: []               # 法定节假日（北京时间 YYYY-MM-DD），这些天按空闲价
+#   priceOverrides:            # 覆盖单个模型的官方价（元/百万 token，不分峰谷）
+#     deepseek/deepseek-flash: { cacheHit: 0.02, cacheMiss: 1, output: 4 }
+#   price:                     # 显式统一价：配了就覆盖所有模型且不分峰谷
 #     cacheHit: 0.2
 #     cacheMiss: 2
 #     output: 3

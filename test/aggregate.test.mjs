@@ -95,9 +95,11 @@ test('store 扫描后能给出今日/全部/会话与模型拆分', async () => 
   assert.equal(summary.byModel[0].input, 1_500_000)
   assert.equal(summary.balance.status, 'signed-out')
   assert.equal(summary.history.length, 2)
-  // inputTokens 被当作含缓存输入的总额：缓存未命中按全价算，命中为 0。
-  const expected = (1_500_000 * 2 + 150_000 * 3) / 1_000_000
-  assert.ok(Math.abs(summary.total.cost - expected) < 1e-6)
+  // 现在按 DeepSeek 官方价（deepseek-chat 归一为 flash）+ 峰谷计费：
+  // 金额随事件时间落在峰/谷而不同，所以只断言「有价且都算到了」。
+  assert.equal(summary.total.costComplete, true)
+  assert.ok(summary.total.cost > 0)
+  assert.equal(summary.pricing.unified, false)
 })
 
 test('增量事件按 seq 去重，不会重复计费', async () => {
@@ -161,12 +163,19 @@ test('store 记录每轮与每条消息的用量', async () => {
   assert.deepEqual(global.steps, [])
 })
 
-test('normalizeConfig 提供安全默认值', () => {
-  const config = normalizeConfig({ price: { output: 5 }, maxSessions: 0 })
-  assert.equal(config.price.output, 5)
-  assert.equal(config.price.cacheMiss, 2)
-  assert.equal(config.maxSessions, 800)
-  assert.equal(config.historyDays, 30)
+test('normalizeConfig 默认按官方价，显式价才覆盖', () => {
+  const fallback = normalizeConfig({ maxSessions: 0 })
+  assert.equal(fallback.price, null)
+  assert.equal(fallback.maxSessions, 800)
+  assert.equal(fallback.historyDays, 30)
+  assert.deepEqual(fallback.holidays, [])
+
+  const custom = normalizeConfig({ price: { output: 5 } })
+  assert.equal(custom.price.output, 5)
+  assert.equal(custom.price.cacheHit, 0)
+
+  const holidays = normalizeConfig({ holidays: ['2026-10-01', 3] })
+  assert.deepEqual(holidays.holidays, ['2026-10-01'])
 })
 
 test('sumFlat 汇总多个账本', () => {
