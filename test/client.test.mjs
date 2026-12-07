@@ -48,7 +48,7 @@ test('client bundle 注册为 dsh-balance-meter', async () => {
   assert.equal(typeof record.factory, 'function')
 })
 
-test('apply 把胶囊、每条用量、底部入口、面板四处注册进对应槽位', async () => {
+test('apply 把每条用量、底部入口、面板三处注册进对应槽位', async () => {
   globalThis.fetch = async () => ({ ok: false, status: 503, json: async () => ({}) })
   const record = await loadClientBundle()
   const exports = record.factory(fakeRequire())
@@ -85,7 +85,6 @@ test('apply 把胶囊、每条用量、底部入口、面板四处注册进对�
   exports.apply(ctx)
   const specs = registrations.filter((item) => item.spec).map((item) => item.spec.name)
   assert.deepEqual(specs, [
-    'conversation.input.dock',
     'conversation.chat.assistant-actions',
     'conversation.composer.dock',
     'shell.overlay',
@@ -212,54 +211,4 @@ test('每条最终回复都显示自己的用量', async () => {
   }
   // 不存在的消息安静返回 null。
   assert.equal(stepUsage({ messageId: 'nope', sessionId: 's1' }), null)
-})
-
-test('胶囊组件能渲染出余额与用量文本', async () => {
-  globalThis.fetch = async () => ({ ok: false, status: 503, json: async () => ({}) })
-  const record = await loadClientBundle()
-  // 用一个记录型 createElement，把渲染树压平成字符串便于断言。
-  const React = {
-    createElement: (type, props, ...children) => {
-      if (typeof type === 'function') return type(props ?? {})
-      return { type, props: props ?? {}, children: children.flat().filter((c) => c !== null && c !== undefined) }
-    },
-    useReducer: (init) => [init, () => {}],
-    useState: (init) => [typeof init === 'function' ? init() : init, () => {}],
-    useEffect() {},
-    useCallback: (fn) => fn,
-    useRef: (value) => ({ current: value }),
-  }
-  const exports = record.factory((id) => {
-    if (id === 'react') return React
-    throw new Error(`unexpected require: ${id}`)
-  })
-
-  let capsule
-  const ctx = {
-    slots: {
-      inject: (_name, callback) => callback(),
-      register: (spec, component) => {
-        if (spec.name === 'conversation.input.dock') capsule = component
-        return () => {}
-      },
-    },
-    effect: (callback) => {
-      callback()
-    },
-  }
-  const disposers = []
-  ctx.effect = (callback) => {
-    const dispose = callback()
-    if (typeof dispose === 'function') disposers.push(dispose)
-    return dispose
-  }
-  exports.apply(ctx)
-  assert.equal(typeof capsule, 'function')
-
-  // 数据层还没拉到数据：胶囊应渲染占位而不会抛错。
-  const tree = capsule({ sessionId: 'session-x' })
-  const text = JSON.stringify(tree)
-  assert.match(text, /会话 0 tok/)
-  assert.match(text, /data-balance-capsule/)
-  for (const dispose of disposers) dispose()
 })
