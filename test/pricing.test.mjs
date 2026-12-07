@@ -57,12 +57,13 @@ test('按峰谷拆分计价：高峰是空闲的两倍', () => {
   assert.equal(PEAK_MULTIPLIER, 2)
 })
 
-test('缓存命中按命中价、其余按未命中价', () => {
+test('缓存命中按命中价、未命中按未命中价（两字段互斥）', () => {
   const split = createSplit()
+  // DSH 的 inputTokens 只含未缓存输入，cacheReadTokens 是另一份命中量。
   addToSplit(split, 'off', { inputTokens: 1_000_000, cacheReadTokens: 400_000, outputTokens: 0 })
   const price = { cacheHit: 0.02, cacheMiss: 1, output: 4 }
-  // 600k 未命中 * 1 + 400k 命中 * 0.02 = 0.6 + 0.008
-  assert.equal(costOfSplit(split, price), 0.608)
+  // 1M 未命中 * 1 + 400k 命中 * 0.02 = 1 + 0.008
+  assert.equal(costOfSplit(split, price), 1.008)
 })
 
 test('显式统一价不分峰谷', () => {

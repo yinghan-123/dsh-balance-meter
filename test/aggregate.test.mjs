@@ -57,13 +57,13 @@ test('dayKey / monthKey 用本地日期', () => {
   assert.equal(monthKey('2026-12-06'), '2026-12')
 })
 
-test('estimateCost 按未命中/命中/输出分别计价', () => {
+test('estimateCost 按未命中/命中/输出分别计价（互斥口径）', () => {
   const cost = estimateCost(
     { input: 1_000_000, output: 1_000_000, cacheRead: 400_000, cacheWrite: 0 },
     { cacheHit: 0.2, cacheMiss: 2, output: 3 },
   )
-  // 600k 未命中 * 2 + 400k 命中 * 0.2 + 1M 输出 * 3 = 1.2 + 0.08 + 3 = 4.28
-  assert.equal(cost, 4.28)
+  // input 只含未命中：1M*2 + 400k 命中*0.2 + 1M*3 = 2 + 0.08 + 3 = 5.08
+  assert.equal(cost, 5.08)
 })
 
 test('store 扫描后能给出今日/全部/会话与模型拆分', async () => {
