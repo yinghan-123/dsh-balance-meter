@@ -212,3 +212,40 @@ test('每条最终回复都显示自己的用量', async () => {
   // 不存在的消息安静返回 null。
   assert.equal(stepUsage({ messageId: 'nope', sessionId: 's1' }), null)
 })
+
+test('会话统计折叠：轮/步/耗时/命中率/上下文', async () => {
+  const record = await loadClientBundle()
+  const exports = record.factory((id) => {
+    if (id === 'react') return recordingReact()
+    throw new Error(`unexpected require: ${id}`)
+  })
+  assert.equal(typeof exports.__computeSessionStats, 'function')
+
+  const conversation = {
+    turnTimings: new Map([
+      [1, { startTime: 0 }],
+      [2, { startTime: 0 }],
+    ]),
+    nodes: [
+      { kind: 'user' },
+      { kind: 'assistant', timing: { stepStartTime: 1000, completedTime: 3000 } },
+      { kind: 'assistant', timing: { stepStartTime: 5000, completedTime: 6000 } },
+    ],
+  }
+  const tokenUsage = { uncachedInputTokens: 1000, cacheReadTokens: 3000, cacheWriteTokens: 0, outputTokens: 500 }
+  const pressure = { projectedTokens: 40_000, contextWindow: 100_000 }
+
+  const stats = exports.__computeSessionStats({ conversation, tokenUsage, pressure })
+  assert.equal(stats.turns, 2)
+  assert.equal(stats.steps, 2)
+  assert.equal(stats.llmMs, 3000)
+  assert.deepEqual(stats.tokens, { uncached: 1000, cacheRead: 3000, cacheWrite: 0, output: 500, total: 4500 })
+  assert.equal(stats.hitRate, 0.75)
+  assert.deepEqual(stats.context, { used: 40_000, window: 100_000 })
+
+  // 没有投影时不应崩，命中率与上下文为 null。
+  const empty = exports.__computeSessionStats({ conversation: undefined, tokenUsage: undefined, pressure: undefined })
+  assert.equal(empty.turns, 0)
+  assert.equal(empty.hitRate, null)
+  assert.equal(empty.context, null)
+})
