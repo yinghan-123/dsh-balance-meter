@@ -167,17 +167,19 @@ test('每条最终回复都显示自己的用量', async () => {
   globalThis.fetch = async () => ({
     ok: true,
     status: 200,
-    json: async () =>
-      payloadWith(
-        [
-          { turn: 1, input: 100, output: 10, cost: 0.001, calls: 1 },
-          { turn: 2, input: 300, output: 30, cost: 0.003, calls: 2 },
-        ],
-        [
-          { messageId: 'm1', turn: 1, input: 100, output: 10, cost: 0.001 },
-          { messageId: 'm2', turn: 2, input: 200, output: 20, cost: 0.002 },
-          { messageId: 'm3', turn: 2, input: 100, output: 10, cost: 0.001 },
-        ],
+    text: async () =>
+      JSON.stringify(
+        payloadWith(
+          [
+            { turn: 1, input: 100, output: 10, cost: 0.001, calls: 1 },
+            { turn: 2, input: 300, output: 30, cost: 0.003, calls: 2 },
+          ],
+          [
+            { messageId: 'm1', turn: 1, input: 100, output: 10, cost: 0.001 },
+            { messageId: 'm2', turn: 2, input: 200, output: 20, cost: 0.002 },
+            { messageId: 'm3', turn: 2, input: 100, output: 10, cost: 0.001 },
+          ],
+        ),
       ),
   })
 

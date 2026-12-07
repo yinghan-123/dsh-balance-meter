@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { DEFAULT_QUERY, isOfficialUrl, searchDocs } from '../lib/docs.js'
+import { DEFAULT_QUERY, isOfficialUrl, registerHealthRoute, searchDocs } from '../lib/docs.js'
 
 test('只认 deepseek 官方域名', () => {
   assert.equal(isOfficialUrl('https://api-docs.deepseek.com/zh-cn/quick_start/pricing/'), true)
@@ -65,4 +65,12 @@ test('宿主没有 web 服务时返回结构化错误', async () => {
   const result = await searchDocs({ getWeb: () => undefined }, '价格')
   assert.equal(result.ok, false)
   assert.equal(result.error, 'web-unavailable')
+})
+
+test('健康检查路由注册为需要认证的精确路由', () => {
+  let route
+  registerHealthRoute({ webServer: { register: (r) => { route = r; return () => {} } }, getWeb: () => ({ search() {} }) })
+  assert.equal(route.kind, 'exact')
+  assert.equal(route.auth, 'required')
+  assert.equal(typeof route.resource, 'function')
 })
