@@ -71,7 +71,7 @@ test('抓取失败时保留上一次成功的价格并记录错误', async () =>
   fail = true
   const second = await priceSync.refresh()
   assert.equal(second.ok, false)
-  assert.match(String(second.error), /network down|fetch-failed/)
+  assert.match(String(second.error), /web=|node=/)
   // 旧价格仍在，计费不会突然失效。
   assert.equal(second.models['deepseek-flash'].off.cacheHit, 0.02)
   assert.equal(second.fetchedAt, first.fetchedAt)
