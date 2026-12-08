@@ -261,3 +261,14 @@ test('会话统计折叠：轮/步/耗时/命中率/上下文', async () => {
   assert.equal(empty.hitRate, null)
   assert.equal(empty.context, null)
 })
+
+test('面板明细：导出路径与 Host 常量一致，六块新明细都在', async () => {
+  const source = await readFile(clientPath, 'utf8')
+  const { EXPORT_PATH } = await import('../lib/route.js')
+  // 两端各写一份路径常量（浏览器半手写、不经构建），漂移了导出就 404。
+  assert.ok(source.includes(`'${EXPORT_PATH}'`), `浏览器半的导出路径应等于 Host 常量 ${EXPORT_PATH}`)
+  // 0.23.0 新增的六块：文案是用户确认「新版真的挂上了」的锚点。
+  for (const text of ['峰谷花费', '今日按小时', '会话排行', '明细', '导出', '保存到下载目录']) {
+    assert.ok(source.includes(text), `面板应包含「${text}」`)
+  }
+})

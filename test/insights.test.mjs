@@ -1,0 +1,237 @@
+/**
+ * 0.23.0 新增的「更细的账」：小时分布、会话排行、峰谷金额、逐轮时间轴、导出。
+ *
+ * 这些字段全部由 store 的纯逻辑算出，所以能脱离宿主直接跑：
+ * 界面只负责画画，口径错了必须在这里先红。
+ */
+
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+import { buildCsv } from '../lib/aggregate.js'
+import { createUsageStore, normalizeConfig } from '../lib/store.js'
+import { registerExportRoute } from '../lib/route.js'
+
+/** 一条助手消息事件（带 usage）。 */
+function message(seq, time, usage, meta = {}) {
+  return {
+    type: 'assistant/message',
+    seq,
+    time,
+    data: {
+      turn: meta.turn ?? 1,
+      step: meta.step ?? 1,
+      usage,
+      message: {
+        id: meta.id ?? `msg-${seq}`,
+        source: { provider: 'deepseek', model: meta.model ?? 'deepseek-flash' },
+      },
+    },
+  }
+}
+
+/** 一条会话标题事件。 */
+function title(seq, time) {
+  return { type: 'session/title', seq, time, data: { title: '改插件面板' } }
+}
+
+/** 假 sessionQuery：按 id 返回事件列表，listSessions 给 header。 */
+function makeQuery(sessions) {
+  return {
+    async listSessions() {
+      return Object.keys(sessions).map((id) => ({ header: { id }, live: false, persisted: true }))
+    },
+    async readSession(id) {
+      return { session: { id }, events: sessions[id] ?? [] }
+    },
+  }
+}
+
+function makeStore(sessions, config = {}) {
+  return createUsageStore({
+    getSessionQuery: () => makeQuery(sessions),
+    getAccount: () => undefined,
+    config: normalizeConfig(config),
+  })
+}
+
+test('describe 增补：总量、命中率、均次成本、峰谷拆分', async () => {
+  const now = Date.now()
+  const store = makeStore({
+    s1: [
+      message(1, now, { inputTokens: 300, cacheReadTokens: 700, outputTokens: 100, reasoningTokens: 20 }),
+      message(2, now, { inputTokens: 0, cacheReadTokens: 0, outputTokens: 50 }),
+    ],
+  })
+  const summary = await store.summary({ sessionId: 's1' })
+  const today = summary.today
+
+  assert.equal(today.tokens, 300 + 700 + 100 + 50, '总量 = 未命中 + 命中 + 输出')
+  // 命中率 = 命中 / (命中 + 未命中) = 700 / 1000
+  assert.equal(Math.round(today.hitRate * 1000) / 1000, 0.7)
+  assert.equal(today.calls, 2)
+  assert.ok(today.avgCostPerCall > 0)
+  // 峰谷两段金额之和必须等于总额（否则面板上的占比条会骗人）
+  assert.ok(Math.abs(today.peak.cost + today.off.cost - today.cost) < 1e-9)
+  // 两段 token 之和等于总量：同一份 usage 只被分到峰/谷其中一个槽位
+  assert.equal(today.peak.tokens + today.off.tokens, today.tokens)
+})
+
+test('今日按小时：固定 24 项，且合计与今日账本一致', async () => {
+  const now = Date.now()
+  const store = makeStore({
+    s1: [message(1, now, { inputTokens: 120, outputTokens: 30 })],
+  })
+  const summary = await store.summary({})
+  assert.equal(summary.hours.length, 24)
+  assert.deepEqual(
+    summary.hours.map((item) => item.hour),
+    Array.from({ length: 24 }, (_, hour) => hour),
+  )
+  const sumTokens = summary.hours.reduce((acc, item) => acc + item.tokens, 0)
+  assert.equal(sumTokens, summary.today.tokens)
+})
+
+test('会话排行：带标题、按 token 降序，并区分今日/本月', async () => {
+  const now = Date.now()
+  const store = makeStore({
+    bigger: [title(0, now), message(1, now, { inputTokens: 900_000, outputTokens: 100_000 })],
+    smaller: [title(0, now), message(1, now, { inputTokens: 1_000, outputTokens: 100 })],
+  })
+  const summary = await store.summary({})
+  assert.equal(summary.topSessions.length, 2)
+  assert.equal(summary.topSessions[0].sessionId, 'bigger')
+  assert.equal(summary.topSessions[0].title, '改插件面板')
+  assert.ok(summary.topSessions[0].tokens > summary.topSessions[1].tokens)
+  assert.equal(summary.todaySessions.length, 2)
+  assert.equal(summary.monthSessions.length, 2)
+  // topSessions 条数受 config.topSessions 约束
+  const limited = makeStore({ a: [message(1, now, { inputTokens: 1, outputTokens: 1 })], b: [message(1, now, { inputTokens: 1, outputTokens: 1 })] }, { topSessions: 1 })
+  const limitedSummary = await limited.summary({})
+  assert.equal(limitedSummary.topSessions.length, 1)
+})
+
+test('逐轮明细带时间轴与模型列表', async () => {
+  const now = Date.now()
+  const store = makeStore({
+    s1: [
+      message(1, now - 1000, { inputTokens: 10, outputTokens: 1 }, { turn: 1, step: 1, model: 'deepseek-flash' }),
+      message(2, now, { inputTokens: 20, outputTokens: 2 }, { turn: 1, step: 2, model: 'deepseek-v4-pro' }),
+    ],
+  })
+  const summary = await store.summary({ sessionId: 's1' })
+  assert.equal(summary.turns.length, 1)
+  const turn = summary.turns[0]
+  assert.equal(turn.turn, 1)
+  assert.equal(turn.at, now - 1000)
+  assert.equal(turn.lastAt, now)
+  assert.deepEqual(turn.models.sort(), ['deepseek/deepseek-flash', 'deepseek/deepseek-v4-pro'])
+})
+
+test('buildCsv：表头 + RFC4180 转义 + BOM', () => {
+  const csv = buildCsv(
+    [
+      { label: '模型', value: (row) => row.key },
+      { label: '金额(元)', value: (row) => row.cost },
+    ],
+    [{ key: 'deepseek/含,逗号"引号"', cost: 0.5 }],
+  )
+  assert.ok(csv.startsWith('\ufeff'), '带 BOM，Excel 打开不乱码')
+  const [header, line] = csv.replace('\ufeff', '').trim().split('\r\n')
+  assert.equal(header, '"模型","金额(元)"')
+  assert.equal(line, '"deepseek/含,逗号""引号""",0.5')
+})
+
+test('exportSnapshot：全量不截断，且包含按日/模型/会话/小时', async () => {
+  const now = Date.now()
+  const store = makeStore(
+    {
+      s1: [title(0, now), message(1, now, { inputTokens: 500, cacheReadTokens: 500, outputTokens: 100 })],
+      s2: [message(1, now, { inputTokens: 10, outputTokens: 1 }, { model: 'deepseek-v4-pro' })],
+    },
+    { topModels: 1, topSessions: 1 },
+  )
+  const snapshot = await store.exportSnapshot({ sessionId: 's1' })
+  assert.equal(snapshot.models.length, 2, '导出不受 topModels 裁剪')
+  assert.equal(snapshot.sessions.length, 2, '导出不受 topSessions 裁剪')
+  assert.equal(snapshot.hours.length, 24)
+  assert.ok(snapshot.days.length >= 1)
+  assert.equal(snapshot.turns.length, 1)
+  assert.equal(snapshot.steps.length, 1)
+  assert.equal(snapshot.totals.tokens, 500 + 500 + 100 + 10 + 1)
+  assert.equal(snapshot.pricing.source.length > 0, true)
+})
+
+test('导出路由：CSV 文本、文件名头、save=1 落盘', async () => {
+  const now = Date.now()
+  const store = makeStore({ s1: [message(1, now, { inputTokens: 100, outputTokens: 10 })] })
+
+  // 端侧 node 是 --jitless：碰全局 Response/Request 会加载 undici 的 llhttp（WebAssembly）
+  // 而直接抛错。路由把响应构造做成了可注入项，这里传一个最小替身；
+  // 生产路径仍走原生 Response，行为不变。
+  class FakeResponse {
+    constructor(body, init = {}) {
+      this.bodyText = String(body)
+      this.status = init.status ?? 200
+      const headers = new Map(Object.entries(init.headers ?? {}).map(([key, value]) => [key.toLowerCase(), value]))
+      this.headers = { get: (key) => headers.get(String(key).toLowerCase()) ?? null }
+    }
+    async text() {
+      return this.bodyText
+    }
+    async json() {
+      return JSON.parse(this.bodyText)
+    }
+  }
+  const makeResponse = (body, init) => new FakeResponse(body, init)
+
+  const routes = new Map()
+  const webServer = {
+    register(route) {
+      routes.set(route.path, route)
+      return () => routes.delete(route.path)
+    },
+  }
+  registerExportRoute({
+    webServer,
+    exportSnapshot: (query) => store.exportSnapshot(query),
+    makeResponse,
+  })
+  const route = [...routes.values()][0]
+  assert.ok(route)
+  assert.equal(route.auth, 'required')
+
+  // 路由只读 request.url，所以给一个最小请求对象即可。
+  const request = (url) => ({ url })
+  const response = await route.resource(
+    request('http://local/dsh-balance-meter/api/export?format=csv&scope=models'),
+  )
+  assert.equal(response.status, 200)
+  assert.match(response.headers.get('content-type'), /text\/csv/)
+  assert.match(response.headers.get('x-dsh-export-filename'), /^dsh-balance-meter-models-.*\.csv$/)
+  const text = await response.text()
+  assert.match(text, /模型/)
+  assert.match(text, /deepseek\/deepseek-flash/)
+
+  // save=1：写进临时目录，返回真实路径与字节数
+  const dir = mkdtempSync(join(tmpdir(), 'bm-export-'))
+  const previous = process.env.DSHM_PUBLIC_DOWNLOAD
+  process.env.DSHM_PUBLIC_DOWNLOAD = dir
+  try {
+    const saved = await route.resource(
+      request('http://local/dsh-balance-meter/api/export?format=json&save=1'),
+    )
+    const body = await saved.json()
+    assert.equal(body.ok, true)
+    assert.ok(body.path.startsWith(dir))
+    assert.ok(body.bytes > 0)
+    const written = JSON.parse(readFileSync(body.path, 'utf8'))
+    assert.equal(written.totals.tokens, 110)
+  } finally {
+    if (previous === undefined) delete process.env.DSHM_PUBLIC_DOWNLOAD
+    else process.env.DSHM_PUBLIC_DOWNLOAD = previous
+  }
+})
