@@ -111,7 +111,12 @@ test('apply 注册每条用量、覆盖原生统计、底部入口与面板', as
 
 function recordingReact() {
   return {
-    createElement: (type, props, ...children) => ({ type, props: props ?? {}, children: children.flat() }),
+    // 函数组件当成普通函数直接调用：这样嵌套的子组件（图例、柱组）也会被渲染出来，
+    // 否则只能断言外层那一圈的文案，图表内部等于没测。
+    createElement: (type, props, ...children) => {
+      if (typeof type === 'function') return type({ ...(props ?? {}), children })
+      return { type, props: props ?? {}, children: children.flat() }
+    },
     useReducer: (init) => [init, () => {}],
     useState: (init) => [typeof init === 'function' ? init() : init, () => {}],
     useEffect() {},
@@ -271,4 +276,69 @@ test('面板明细：导出路径与 Host 常量一致，六块新明细都在',
   for (const text of ['峰谷花费', '今日按小时', '会话排行', '明细', '导出', '保存到下载目录']) {
     assert.ok(source.includes(text), `面板应包含「${text}」`)
   }
+  // 0.23.1 的图表增强：时间窗切换、图例、最大值标注、点击看明细。
+  for (const text of ['按日趋势', '7 天', '30 天', '点柱子看', '缓存命中', '峰值']) {
+    assert.ok(source.includes(text), `图表应包含「${text}」`)
+  }
+})
+
+test('图表口径：分段相加等于总量，摘要取合计/日均/最高', async () => {
+  const record = await loadClientBundle()
+  const exports = record.factory(fakeRequire())
+  const chart = exports.__chart
+  assert.equal(typeof chart?.stackOf, 'function')
+  assert.equal(typeof chart?.seriesSummary, 'function')
+
+  assert.deepEqual(chart.stackOf({ input: 10, cacheRead: 20, output: 5 }), {
+    hit: 20,
+    miss: 10,
+    output: 5,
+    total: 35,
+  })
+  // 缺字段一律当 0，不能让柱子高度变成 NaN。
+  assert.deepEqual(chart.stackOf(undefined), { hit: 0, miss: 0, output: 0, total: 0 })
+
+  const summary = chart.seriesSummary([
+    { date: '2026-12-07', input: 10, cacheRead: 70, output: 20, cost: 0.5, calls: 2 },
+    { date: '2026-12-08', input: 0, cacheRead: 0, output: 0, cost: 0, calls: 0 },
+  ])
+  assert.equal(summary.tokens, 100)
+  assert.equal(summary.cost, 0.5)
+  assert.equal(summary.calls, 2)
+  assert.equal(summary.avgTokens, 50)
+  assert.equal(summary.max.date, '2026-12-07')
+  assert.equal(summary.maxTokens, 100)
+
+  // 日期标签：12/08 + 星期几
+  assert.match(chart.labelOfDay('2026-12-08'), /^12\/08 周[一二三四五六日]$/)
+  assert.equal(chart.labelOfDay(''), '')
+})
+
+test('图表组件能渲染：有数据/空数据都不抛错、不吐 NaN', async () => {
+  const record = await loadClientBundle()
+  const exports = record.factory((id) => {
+    if (id === 'react') return recordingReact()
+    throw new Error(`unexpected require: ${id}`)
+  })
+  const { DailyTrend, HourlyTrend } = exports.__chart
+
+  const history = [
+    { date: '2026-12-07', input: 1000, cacheRead: 4000, output: 500, cost: 0.02, calls: 3, hitRate: 0.8 },
+  ]
+  const trend = DailyTrend({ history, days: 7, onDays: () => {}, selected: '2026-12-07', onSelect: () => {} })
+  const trendTree = JSON.stringify([trend])
+  assert.match(trendTree, /按日趋势/)
+  assert.match(trendTree, /12\/07/)
+  assert.match(trendTree, /峰值/)
+  assert.ok(!trendTree.includes('NaN'), '图表里不能出现 NaN')
+  assert.ok(!trendTree.includes('Infinity'), '图表里不能出现 Infinity')
+
+  const hours = [{ hour: 10, input: 100, cacheRead: 900, output: 50, cost: 0.01, calls: 2, hitRate: 0.9 }]
+  const hourTree = JSON.stringify([HourlyTrend({ hours, selected: 10, onSelect: () => {} })])
+  assert.match(hourTree, /最忙 10:00/)
+  assert.match(hourTree, /缓存命中/)
+  assert.ok(!hourTree.includes('NaN'))
+
+  // 空数据走的是「今日暂无用量」，同样不能崩。
+  assert.match(JSON.stringify([HourlyTrend({ hours: [], selected: null, onSelect: () => {} })]), /今日暂无用量/)
 })
