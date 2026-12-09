@@ -224,10 +224,71 @@ test('每条最终回复都显示自己的用量', async () => {
   for (const messageId of ['m1', 'm2', 'm3']) {
     const tree = JSON.stringify(stepUsage({ messageId, sessionId: 's1' }))
     assert.match(tree, /data-balance-step-usage/)
-    assert.match(tree, /tok/)
+    // 0.23.4：行内直接给输入/输出，并带一个口径提示按钮
+    assert.match(tree, /输入/)
+    assert.match(tree, /输出/)
+    assert.match(tree, /\?/)
   }
   // 不存在的消息安静返回 null。
   assert.equal(stepUsage({ messageId: 'nope', sessionId: 's1' }), null)
+})
+
+test('单条消息口径：输入 = 未命中 + 缓存命中，提示态显示命中明细', async () => {
+  const record = await loadClientBundle()
+  // 提示态的 useState 直接给 true：手机上没有 hover，这行文本是唯一出口。
+  const tipReact = {
+    ...recordingReact(),
+    useState: (init) => [typeof init === 'function' ? init() : true, () => {}],
+  }
+  const exports = record.factory((id) => {
+    if (id === 'react') return tipReact
+    throw new Error(`unexpected require: ${id}`)
+  })
+
+  assert.deepEqual(exports.__stepSplit({ input: 300, cacheRead: 700, output: 120 }), {
+    input: 1000,
+    miss: 300,
+    cached: 700,
+    output: 120,
+    calls: 0,
+    rate: 0.7,
+  })
+  assert.equal(exports.__stepSplit({ output: 5 }).rate, null)
+
+  globalThis.fetch = async () => ({
+    ok: true,
+    status: 200,
+    text: async () =>
+      JSON.stringify(
+        payloadWith([], [{ messageId: 'm1', turn: 1, input: 300, output: 120, cost: 0.002, cacheRead: 700 }]),
+      ),
+  })
+  const components = new Map()
+  const disposers = []
+  const ctx = {
+    slots: {
+      inject: (_name, callback) => callback(),
+      register: (spec, component) => {
+        components.set(spec.name, component)
+        return () => {}
+      },
+    },
+    effect: (callback) => {
+      const dispose = callback()
+      if (typeof dispose === 'function') disposers.push(dispose)
+    },
+  }
+  exports.apply(ctx)
+  await new Promise((resolve) => setTimeout(resolve, 30))
+  for (const dispose of disposers) dispose()
+
+  const stepUsage = components.get('conversation.chat.assistant-actions')
+  const tree = JSON.stringify(stepUsage({ messageId: 'm1', sessionId: 's1' }))
+  assert.match(tree, /data-balance-step-tip/)
+  assert.match(tree, /命中/)
+  assert.match(tree, /70%/)
+  assert.match(tree, /未命中/)
+  assert.match(tree, /×/)
 })
 
 test('会话统计折叠：轮/步/耗时/命中率/上下文', async () => {
@@ -321,6 +382,11 @@ test('图表口径：分段相加等于总量，摘要取合计/日均/最高', 
     total: 6,
   })
   assert.deepEqual(chart.sumStacks([]), { hit: 0, miss: 0, output: 0, total: 0 })
+
+  // 纵轴刻度取整齐上界：5500 → 0/2000/4000/6000，1050 → 0/500/1000/1500
+  assert.deepEqual(chart.niceScale(5500, 4), { upper: 6000, step: 2000, ticks: [0, 2000, 4000, 6000] })
+  assert.deepEqual(chart.niceScale(1050, 4), { upper: 1500, step: 500, ticks: [0, 500, 1000, 1500] })
+  assert.deepEqual(chart.niceScale(0, 4), { upper: 1, step: 1, ticks: [0, 1] })
 })
 
 test('图表组件能渲染：有数据/空数据都不抛错、不吐 NaN', async () => {
@@ -347,6 +413,10 @@ test('图表组件能渲染：有数据/空数据都不抛错、不吐 NaN', asy
   assert.match(hourTree, /最忙 10:00/)
   assert.match(hourTree, /缓存命中/)
   assert.ok(!hourTree.includes('NaN'))
+
+  // 纵轴：按 1.5k 上界铺 0/500/1000/1500 四档刻度
+  assert.match(hourTree, /"y-1500"/)
+  assert.match(hourTree, /1\.5k/)
 
   // 图例要同时给绝对量与占比：命中 900/1050 → 86%
   assert.match(hourTree, /未命中/)
