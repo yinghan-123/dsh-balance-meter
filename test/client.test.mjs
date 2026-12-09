@@ -606,3 +606,43 @@ test('新增图表：费用构成环形、模型占比环形、命中率折线',
   const shareTokens = JSON.stringify([ModelShare({ models: [{ key: 'a', cost: 0, tokens: 100 }] })])
   assert.match(shareTokens, /按 token/)
 })
+
+test('未认识的模型：显示「未定价」而不是 ¥0.000，并给补价指引', async () => {
+  const record = await loadClientBundle()
+  const exports = record.factory((id) => {
+    if (id === 'react') return recordingReact()
+    throw new Error(`unexpected require: ${id}`)
+  })
+
+  // 按模型列表：未定价标出来，不能显示成免费
+  const rows = JSON.stringify([
+    exports.__modelRows({
+      models: [
+        { key: 'other/mystery', input: 900, output: 100, cost: 0, pricedModels: 0 },
+        { key: 'deepseek/deepseek-flash', input: 10, output: 5, cost: 0.5, pricedModels: 1, costComplete: false },
+      ],
+    }),
+  ])
+  assert.match(rows, /未定价（仅 token）/)
+  assert.match(rows, /部分未定价/)
+  assert.ok(!rows.includes('¥0.000'), '未定价不能渲染成 ¥0.000')
+
+  // 费用构成：全未定价时如实说，并交代还有多少 token 没折钱
+  const breakdown = JSON.stringify([
+    exports.__costBreakdown({
+      label: '今日',
+      entry: { cost: 0, costComplete: false, unpricedTokens: 1000, hitCost: 0, missCost: 0, outputCost: 0 },
+    }),
+  ])
+  assert.match(breakdown, /未定价（仅统计 token）/)
+  assert.match(breakdown, /没有价格的模型/)
+
+  // 提示条：列出模型名 + priceOverrides 示例
+  const notice = JSON.stringify([exports.__unpricedNotice({ entry: { unpricedModels: ['other/mystery'] } })])
+  assert.match(notice, /1 个模型没有价格/)
+  assert.match(notice, /other\/mystery/)
+  assert.match(notice, /priceOverrides/)
+  // 没有未定价模型时整块不渲染
+  assert.equal(exports.__unpricedNotice({ entry: { unpricedModels: [] } }), null)
+  assert.equal(exports.__unpricedNotice({ entry: {} }), null)
+})

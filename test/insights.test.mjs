@@ -294,3 +294,32 @@ test('费用构成：命中 + 未命中 + 输出 恒等于总额', async () => {
   // 9000 命中 vs 1000 未命中：命中量是未命中的 9 倍，但金额更低（单价 1/50）
   assert.ok(today.hitCost < today.missCost)
 })
+
+test('未认识的模型：不猜价，只统计 token，并列出是哪些模型', async () => {
+  const now = Date.now()
+  const store = makeStore({
+    s1: [
+      message(1, now, { inputTokens: 1000, outputTokens: 200 }, { model: 'some-unknown-model' }),
+      message(2, now, { inputTokens: 500, outputTokens: 100 }, { model: 'deepseek-flash' }),
+    ],
+  })
+  const summary = await store.summary({})
+  const total = summary.total
+  // 未知模型的 token 照常统计
+  assert.equal(total.tokens, 1000 + 200 + 500 + 100)
+  assert.equal(total.costComplete, false, '有未定价模型时金额不完整')
+  assert.deepEqual(total.unpricedModels, ['deepseek/some-unknown-model'])
+  assert.ok(total.unpricedTokens > 0)
+  // 已知模型那部分仍然算出金额；未知部分不参与
+  assert.ok(total.cost > 0)
+
+  // 全都未知：金额为 0 且明确标记未定价（不是「免费」）
+  const onlyUnknown = makeStore({
+    s1: [message(1, now, { inputTokens: 10, outputTokens: 1 }, { model: 'mystery' })],
+  })
+  const summary2 = await onlyUnknown.summary({})
+  assert.equal(summary2.total.cost, 0)
+  assert.equal(summary2.total.costComplete, false)
+  assert.deepEqual(summary2.total.unpricedModels, ['deepseek/mystery'])
+  assert.equal(summary2.total.avgCostPerCall, null)
+})
