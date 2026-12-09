@@ -286,7 +286,7 @@ test('单条消息口径：输入 = 未命中 + 缓存命中，提示态显示�
   const tree = JSON.stringify(stepUsage({ messageId: 'm1', sessionId: 's1' }))
   assert.match(tree, /data-balance-step-tip/)
   assert.match(tree, /命中/)
-  assert.match(tree, /70%/)
+  assert.match(tree, /70\.0%/)
   assert.match(tree, /未命中/)
   assert.match(tree, /×/)
 })
@@ -418,13 +418,13 @@ test('图表组件能渲染：有数据/空数据都不抛错、不吐 NaN', asy
   assert.match(hourTree, /"y-1500"/)
   assert.match(hourTree, /1\.5k/)
 
-  // 图例要同时给绝对量与占比：命中 900/1050 → 86%
+  // 图例要同时给绝对量与占比，且占比保留 1 位小数：命中 900/1050 → 85.7%
   assert.match(hourTree, /未命中/)
   assert.match(hourTree, /输出/)
-  assert.match(hourTree, /86%/)
+  assert.match(hourTree, /85\.7%/)
   // 有数据的那一行：input 1000 / cacheRead 4000 / output 500
   assert.match(trendTree, /缓存命中/)
-  assert.match(trendTree, /73%/)
+  assert.match(trendTree, /72\.7%/)
 
   // 空序列的图例显示 '—' 而不是 0%（没数据与全未命中是两件事）
   const emptyLegend = JSON.stringify([exports.__chart.ChartLegend({ totals: { hit: 0, miss: 0, output: 0, total: 0 } })])
@@ -537,4 +537,72 @@ test('面板是居中弹窗：不再贴右侧，宽度随屏幕（桌面上限 6
   assert.equal(shell.props.style.width, 'min(680px, 94vw)')
   assert.equal(shell.props.style.borderLeft, undefined, '居中卡片不该再留右侧抽屉的左边框')
   assert.ok(!JSON.stringify(shell.props.style).includes('flex-end'))
+})
+
+test('百分比保留 1 位小数，空值仍是破折号', async () => {
+  const record = await loadClientBundle()
+  const exports = record.factory((id) => {
+    if (id === 'react') return recordingReact()
+    throw new Error(`unexpected require: ${id}`)
+  })
+  const { formatPercent } = exports.__chart
+  assert.equal(formatPercent(0.7734), '77.3%')
+  assert.equal(formatPercent(0.005), '0.5%')
+  assert.equal(formatPercent(1), '100.0%')
+  assert.equal(formatPercent(null), '—')
+  assert.equal(formatPercent(undefined), '—')
+})
+
+test('新增图表：费用构成环形、模型占比环形、命中率折线', async () => {
+  const record = await loadClientBundle()
+  const exports = record.factory((id) => {
+    if (id === 'react') return recordingReact()
+    throw new Error(`unexpected require: ${id}`)
+  })
+  const { DonutChart, DonutLegend, LineChart, ModelShare, HitRateTrend } = exports.__chart
+  const segments = [
+    { key: 'hit', label: '缓存命中', value: 1.28, color: '#1a7f37' },
+    { key: 'miss', label: '缓存未命中', value: 0.19, color: '#0969da' },
+    { key: 'output', label: '输出', value: 0.68, color: '#8250df' },
+  ]
+
+  const donut = JSON.stringify([DonutChart({ segments, centerTop: '¥2.15', centerBottom: '今日' })])
+  assert.match(donut, /strokeDasharray/)
+  assert.match(donut, /¥2\.15/)
+  assert.match(donut, /rotate\(-90/)
+
+  // 1.28 / 2.15 = 59.5%（不是 59% 或 60%）
+  const legend = JSON.stringify([DonutLegend({ segments, formatValue: (value) => `¥${value}` })])
+  assert.match(legend, /59\.5%/)
+  assert.match(legend, /缓存命中/)
+
+  const line = JSON.stringify([
+    LineChart({
+      points: [
+        { label: '1/1', value: 10 },
+        { label: '1/2', value: 30 },
+      ],
+      maxOverride: 100,
+      valueLabel: (value) => `${value}%`,
+    }),
+  ])
+  assert.match(line, /polyline/)
+  assert.match(line, /non-scaling-stroke/)
+  assert.match(JSON.stringify([LineChart({ points: [{ label: 'x', value: 1 }] })]), /数据不足/)
+
+  // 命中率趋势：700/(300+700) = 70.0%
+  const trend = JSON.stringify([
+    HitRateTrend({ history: [{ date: '2026-12-09', input: 300, cacheRead: 700, output: 10 }], days: 7, onDays: () => {} }),
+  ])
+  assert.match(trend, /70\.0%/)
+  assert.match(trend, /缓存命中率趋势/)
+
+  // 模型占比：有定价按费用（3/(1+3) = 75.0%），无定价退回 token
+  const share = JSON.stringify([
+    ModelShare({ models: [{ key: 'a', cost: 1, tokens: 100 }, { key: 'b', cost: 3, tokens: 200 }] }),
+  ])
+  assert.match(share, /按费用/)
+  assert.match(share, /75\.0%/)
+  const shareTokens = JSON.stringify([ModelShare({ models: [{ key: 'a', cost: 0, tokens: 100 }] })])
+  assert.match(shareTokens, /按 token/)
 })
