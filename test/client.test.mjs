@@ -646,3 +646,19 @@ test('未认识的模型：显示「未定价」而不是 ¥0.000，并给补价
   assert.equal(exports.__unpricedNotice({ entry: { unpricedModels: [] } }), null)
   assert.equal(exports.__unpricedNotice({ entry: {} }), null)
 })
+
+test('免责声明：面板与导出都带同一句', async () => {
+  const source = await readFile(clientPath, 'utf8')
+  const { DISCLAIMER } = await import('../lib/store.js')
+  // 两端各写一份（浏览器半不能 import Host 模块），这里守着它们一字不差。
+  assert.ok(source.includes(DISCLAIMER), '浏览器半的声明必须与 Host 一致')
+
+  const record = await loadClientBundle()
+  const exports = record.factory((id) => {
+    if (id === 'react') return recordingReact()
+    throw new Error(`unexpected require: ${id}`)
+  })
+  const tree = JSON.stringify([exports.__panel({ open: true, onClose: () => {} })])
+  assert.match(tree, /本插件统计的数据仅供参考，以实际为准/)
+  assert.match(tree, /没有读取账户扣费流水/)
+})

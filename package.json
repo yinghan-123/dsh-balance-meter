@@ -1,6 +1,6 @@
 {
   "name": "dsh-balance-meter",
-  "version": "0.23.9",
+  "version": "0.23.10",
   "description": "DeepSeek Harness 余额与用量插件：输入框下方的常驻胶囊 + 侧栏用量面板，显示 DeepSeek 账户官方余额、本会话/今日/本月/全部历史 token 用量与按模型拆分，费用按可配置单价估算。Balance & usage meter for DeepSeek Harness.",
   "type": "module",
   "main": "lib/index.js",

@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { buildCsv } from '../lib/aggregate.js'
-import { alertsOf, createUsageStore, normalizeConfig } from '../lib/store.js'
+import { DISCLAIMER, alertsOf, createUsageStore, normalizeConfig } from '../lib/store.js'
 import { registerExportRoute } from '../lib/route.js'
 
 /** 一条助手消息事件（带 usage）。 */
@@ -163,6 +163,8 @@ test('exportSnapshot：全量不截断，且包含按日/模型/会话/小时', 
   assert.equal(snapshot.steps.length, 1)
   assert.equal(snapshot.totals.tokens, 500 + 500 + 100 + 10 + 1)
   assert.equal(snapshot.pricing.source.length > 0, true)
+  // 导出文件自带免责声明：CSV 被单独转发时也没人会把估算当账单
+  assert.equal(snapshot.note, DISCLAIMER)
 })
 
 test('导出路由：CSV 文本、文件名头、save=1 落盘', async () => {
