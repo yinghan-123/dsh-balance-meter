@@ -507,3 +507,34 @@ test('费用构成行：命中 + 未命中 + 输出 = 总额（可逐项核对�
   assert.equal(row({ label: '今日', entry: null }), null)
   assert.equal(row({ label: '今日', entry: { cost: null } }), null)
 })
+
+test('面板是居中弹窗：不再贴右侧，宽度随屏幕（桌面上限 680px）', async () => {
+  const record = await loadClientBundle()
+  const exports = record.factory((id) => {
+    if (id === 'react') return recordingReact()
+    throw new Error(`unexpected require: ${id}`)
+  })
+  globalThis.fetch = async () => ({ ok: true, status: 200, text: async () => JSON.stringify(payloadWith([], [])) })
+
+  const Panel = exports.__panel
+  assert.equal(typeof Panel, 'function')
+  // 关着的时候不渲染任何东西。
+  assert.equal(Panel({ open: false, onClose: () => {} }), null)
+
+  const tree = JSON.stringify([Panel({ open: true, onClose: () => {} })])
+  assert.match(tree, /data-balance-panel/)
+  assert.match(tree, /"justifyContent":"center"/)
+  assert.match(tree, /"alignItems":"center"/)
+  assert.match(tree, /min\(680px, 94vw\)/)
+  assert.match(tree, /"maxHeight":"88vh"/)
+
+  // 只看外壳节点：面板内部（柱状图底部对齐）本来就有 flex-end，不能拿来判错。
+  const root = Panel({ open: true, onClose: () => {} })
+  assert.equal(root.props['data-balance-panel'], true)
+  assert.equal(root.props.style.justifyContent, 'center')
+  assert.equal(root.props.style.alignItems, 'center')
+  const shell = root.children[0]
+  assert.equal(shell.props.style.width, 'min(680px, 94vw)')
+  assert.equal(shell.props.style.borderLeft, undefined, '居中卡片不该再留右侧抽屉的左边框')
+  assert.ok(!JSON.stringify(shell.props.style).includes('flex-end'))
+})
