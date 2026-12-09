@@ -487,3 +487,23 @@ test('提醒：面板出提醒条，底部入口变红并前置 ⚠', async () =
   assert.match(dockTree, /⚠ 余额偏低/)
   assert.match(dockTree, /本会话/)
 })
+
+test('费用构成行：命中 + 未命中 + 输出 = 总额（可逐项核对）', async () => {
+  const record = await loadClientBundle()
+  const exports = record.factory((id) => {
+    if (id === 'react') return recordingReact()
+    throw new Error(`unexpected require: ${id}`)
+  })
+  const row = exports.__costBreakdown
+  const tree = JSON.stringify([
+    row({ label: '今日', entry: { cost: 2.15, hitCost: 1.28, missCost: 0.19, outputCost: 0.68 } }),
+  ])
+  assert.match(tree, /今日/)
+  assert.match(tree, /命中 ¥1\.28/)
+  assert.match(tree, /未命中 ¥0\.190/)
+  assert.match(tree, /输出 ¥0\.680/)
+  assert.match(tree, /= ¥2\.15/)
+  // 没有金额（未定价）时整行不渲染
+  assert.equal(row({ label: '今日', entry: null }), null)
+  assert.equal(row({ label: '今日', entry: { cost: null } }), null)
+})

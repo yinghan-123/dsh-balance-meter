@@ -277,3 +277,20 @@ test('summary 里带上 alerts，并把今日/本月账本复用给提醒判定'
   // 提醒与卡片用的是同一份账本（口径不可能对不上）
   assert.match(summary.alerts[0].detail, new RegExp(`¥${summary.today.cost.toFixed(2)}`))
 })
+
+test('费用构成：命中 + 未命中 + 输出 恒等于总额', async () => {
+  const now = Date.now()
+  const store = makeStore({
+    s1: [message(1, now, { inputTokens: 1000, cacheReadTokens: 9000, outputTokens: 500 })],
+  })
+  const summary = await store.summary({})
+  const today = summary.today
+  const sum = today.hitCost + today.missCost + today.outputCost
+  // 三项相加必须等于总额：这是面板上「可对账」的前提（数字差一点用户就会发现）
+  assert.ok(Math.abs(sum - today.cost) < 1e-6, `三项之和 ${sum} 应等于总额 ${today.cost}`)
+  assert.ok(today.hitCost > 0, '命中部分也有钱，只是单价低')
+  assert.ok(today.missCost > 0)
+  assert.ok(today.outputCost > 0)
+  // 9000 命中 vs 1000 未命中：命中量是未命中的 9 倍，但金额更低（单价 1/50）
+  assert.ok(today.hitCost < today.missCost)
+})
