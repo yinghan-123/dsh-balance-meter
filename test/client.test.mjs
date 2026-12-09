@@ -312,6 +312,15 @@ test('图表口径：分段相加等于总量，摘要取合计/日均/最高', 
   // 日期标签：12/08 + 星期几
   assert.match(chart.labelOfDay('2026-12-08'), /^12\/08 周[一二三四五六日]$/)
   assert.equal(chart.labelOfDay(''), '')
+
+  // 图例按段汇总：三段之和就是总量
+  assert.deepEqual(chart.sumStacks([{ input: 1, cacheRead: 2, output: 3 }]), {
+    hit: 2,
+    miss: 1,
+    output: 3,
+    total: 6,
+  })
+  assert.deepEqual(chart.sumStacks([]), { hit: 0, miss: 0, output: 0, total: 0 })
 })
 
 test('图表组件能渲染：有数据/空数据都不抛错、不吐 NaN', async () => {
@@ -338,6 +347,18 @@ test('图表组件能渲染：有数据/空数据都不抛错、不吐 NaN', asy
   assert.match(hourTree, /最忙 10:00/)
   assert.match(hourTree, /缓存命中/)
   assert.ok(!hourTree.includes('NaN'))
+
+  // 图例要同时给绝对量与占比：命中 900/1050 → 86%
+  assert.match(hourTree, /未命中/)
+  assert.match(hourTree, /输出/)
+  assert.match(hourTree, /86%/)
+  // 有数据的那一行：input 1000 / cacheRead 4000 / output 500
+  assert.match(trendTree, /缓存命中/)
+  assert.match(trendTree, /73%/)
+
+  // 空序列的图例显示 '—' 而不是 0%（没数据与全未命中是两件事）
+  const emptyLegend = JSON.stringify([exports.__chart.ChartLegend({ totals: { hit: 0, miss: 0, output: 0, total: 0 } })])
+  assert.match(emptyLegend, /—/)
 
   // 空数据走的是「今日暂无用量」，同样不能崩。
   assert.match(JSON.stringify([HourlyTrend({ hours: [], selected: null, onSelect: () => {} })]), /今日暂无用量/)
