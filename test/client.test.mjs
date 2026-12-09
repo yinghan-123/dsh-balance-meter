@@ -662,3 +662,63 @@ test('免责声明：面板与导出都带同一句', async () => {
   assert.match(tree, /本插件统计的数据仅供参考，以实际为准/)
   assert.match(tree, /没有读取账户扣费流水/)
 })
+
+test('按模型分段：图表可切分段口径，模型颜色稳定', async () => {
+  const record = await loadClientBundle()
+  const exports = record.factory((id) => {
+    if (id === 'react') return recordingReact()
+    throw new Error(`unexpected require: ${id}`)
+  })
+  const { modelSegmentsOf, colorIndexOf, DailyTrend, HourlyTrend } = exports.__chart
+  const ModelRows = exports.__modelRows
+
+  // 同一模型在不同柱子里颜色一致（按 key 哈希取模，与出现顺序无关）
+  assert.equal(colorIndexOf('deepseek/deepseek-flash'), colorIndexOf('deepseek/deepseek-flash'))
+  assert.ok(colorIndexOf('a') !== colorIndexOf('b'))
+
+  // 模型分段：按 token 降序，超过 5 个并成「其他」
+  const models = [
+    { key: 'm1', input: 100, cacheRead: 0, output: 10 },
+    { key: 'm2', input: 50, cacheRead: 0, output: 5 },
+    { key: 'm3', input: 40, cacheRead: 0, output: 4 },
+    { key: 'm4', input: 30, cacheRead: 0, output: 3 },
+    { key: 'm5', input: 20, cacheRead: 0, output: 2 },
+    { key: 'm6', input: 10, cacheRead: 0, output: 1 },
+    { key: 'm7', input: 5, cacheRead: 0, output: 1 },
+  ]
+  const segments = modelSegmentsOf({ models })
+  assert.equal(segments.length, 6, '前 5 个 + 其他')
+  assert.equal(segments[0].key, 'm1')
+  assert.equal(segments[5].key, 'other-models')
+  assert.equal(segments[5].value, 11 + 6) // m6(10+1) + m7(5+1)
+
+  // 切换到「按模型」时，柱子按模型分段
+  const byDayModel = [{ date: '2026-12-09', models: [{ key: 'deepseek/flash', input: 100, cacheRead: 0, output: 10 }] }]
+  const tree = JSON.stringify([
+    DailyTrend({
+      history: [{ date: '2026-12-09', input: 100, cacheRead: 0, output: 10, cost: 0.01, calls: 1 }],
+      byDayModel,
+      days: 7,
+      onDays: () => {},
+      selected: null,
+      onSelect: () => {},
+      segmentMode: 'model',
+      onSegmentMode: () => {},
+    }),
+  ])
+  assert.match(tree, /按模型/)
+  assert.match(tree, /deepseek\/flash/)
+
+  // 「按模型」列表行拆细：命中/未命中/输出/请求数/命中率/占比
+  const rows = JSON.stringify([
+    ModelRows({
+      models: [{ key: 'deepseek/flash', input: 300, cacheRead: 700, output: 100, calls: 5, cost: 0.2, pricedModels: 1 }],
+    }),
+  ])
+  assert.match(rows, /命中 700/)
+  assert.match(rows, /未命中 300/)
+  assert.match(rows, /输出 100/)
+  assert.match(rows, /5 次/)
+  assert.match(rows, /命中率 70\.0%/)
+  assert.match(rows, /占比 100\.0%/)
+})

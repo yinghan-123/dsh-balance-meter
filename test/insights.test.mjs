@@ -325,3 +325,28 @@ test('未认识的模型：不猜价，只统计 token，并列出是哪些模�
   assert.deepEqual(summary2.total.unpricedModels, ['deepseek/mystery'])
   assert.equal(summary2.total.avgCostPerCall, null)
 })
+
+test('按模型分组：按日与按小时都能拆出模型', async () => {
+  const now = Date.now()
+  const store = makeStore({
+    s1: [
+      message(1, now, { inputTokens: 100, outputTokens: 10 }, { model: 'deepseek-flash' }),
+      message(2, now, { inputTokens: 200, cacheReadTokens: 300, outputTokens: 20 }, { model: 'deepseek-v4-pro' }),
+      message(3, now, { inputTokens: 50, outputTokens: 5 }, { model: 'other-x' }),
+    ],
+  })
+  const summary = await store.summary({})
+  const today = summary.today.date ?? new Date(now).toISOString().slice(0, 10)
+  const row = summary.byDayModel.find((item) => item.models.length > 0)
+  assert.ok(row, '应有按日 × 模型的分组')
+  const keys = row.models.map((model) => model.key)
+  assert.deepEqual(keys.sort(), ['deepseek/deepseek-flash', 'deepseek/deepseek-v4-pro', 'deepseek/other-x'])
+  // 各模型的 token 之和必须等于当日总量（分组不能少算或多算）
+  const sum = row.models.reduce((acc, model) => acc + model.input + model.cacheRead + model.output, 0)
+  assert.equal(sum, summary.today.tokens)
+  // 按小时同样能拆
+  const hourRow = summary.hoursByModel.find((item) => item.models.length > 0)
+  assert.ok(hourRow)
+  const hourSum = hourRow.models.reduce((acc, model) => acc + model.input + model.cacheRead + model.output, 0)
+  assert.equal(hourSum, summary.today.tokens)
+})
