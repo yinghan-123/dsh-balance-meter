@@ -22,6 +22,9 @@
 #   historyDays: 30            # 面板「近 N 天」柱状图的天数
 #   topModels: 8               # 按模型拆分最多显示几个
 #   topSessions: 8             # 会话排行最多显示几个（0.23.0 起）
+#   alertBalanceBelow: 5       # 余额低于这个数（元）时提醒；0 = 关（0.23.5 起）
+#   alertDailyCostAbove: 5     # 今日花费超过这个数（元）时提醒；0 = 关
+#   alertMonthlyCostAbove: 50  # 本月花费超过这个数（元）时提醒；0 = 关
 #   holidays: []               # 法定节假日（北京时间 YYYY-MM-DD），这些天按空闲价
 #   priceOverrides:            # 覆盖单个模型的官方价（元/百万 token，不分峰谷）
 #     deepseek/deepseek-flash: { cacheHit: 0.02, cacheMiss: 1, output: 4 }

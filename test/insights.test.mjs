@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { buildCsv } from '../lib/aggregate.js'
-import { createUsageStore, normalizeConfig } from '../lib/store.js'
+import { alertsOf, createUsageStore, normalizeConfig } from '../lib/store.js'
 import { registerExportRoute } from '../lib/route.js'
 
 /** 一条助手消息事件（带 usage）。 */
@@ -234,4 +234,46 @@ test('导出路由：CSV 文本、文件名头、save=1 落盘', async () => {
     if (previous === undefined) delete process.env.DSHM_PUBLIC_DOWNLOAD
     else process.env.DSHM_PUBLIC_DOWNLOAD = previous
   }
+})
+
+test('提醒：余额与花费越过阈值各给一条，0 表示关闭', () => {
+  const balance = { status: 'ready', wallets: [{ currency: 'CNY', balance: '3.20', kind: 'recharge' }] }
+  const config = { alertBalanceBelow: 5, alertDailyCostAbove: 5, alertMonthlyCostAbove: 50 }
+  const alerts = alertsOf(balance, { cost: 6 }, { cost: 60 }, config)
+  assert.deepEqual(
+    alerts.map((alert) => alert.code),
+    ['balance-low', 'daily-cost-high', 'month-cost-high'],
+  )
+  assert.match(alerts[0].detail, /3\.20/)
+  assert.match(alerts[0].detail, /5\.00/)
+  assert.match(alerts[1].detail, /6\.00/)
+  assert.match(alerts[2].detail, /60\.00/)
+
+  // 没越线就没有提醒（余额用充足的，否则余额那一条会先触发）
+  const rich = { status: 'ready', wallets: [{ currency: 'CNY', balance: '100.00', kind: 'recharge' }] }
+  assert.deepEqual(alertsOf(rich, { cost: 1 }, { cost: 10 }, config), [])
+
+  // 阈值 0 = 关闭该条
+  assert.deepEqual(
+    alertsOf(balance, { cost: 6 }, { cost: 60 }, { alertBalanceBelow: 0, alertDailyCostAbove: 0, alertMonthlyCostAbove: 0 }),
+    [],
+  )
+
+  // 余额还没拿到就不知道是否偏低：不猜
+  assert.deepEqual(alertsOf({ status: 'signed-out' }, { cost: 0 }, { cost: 0 }, config), [])
+  assert.deepEqual(alertsOf({ status: 'failed' }, { cost: 0 }, { cost: 0 }, config), [])
+})
+
+test('summary 里带上 alerts，并把今日/本月账本复用给提醒判定', async () => {
+  const now = Date.now()
+  const store = makeStore(
+    { s1: [message(1, now, { inputTokens: 900_000, outputTokens: 500_000 })] },
+    { alertBalanceBelow: 0, alertDailyCostAbove: 0.0001, alertMonthlyCostAbove: 0 },
+  )
+  const summary = await store.summary({})
+  assert.equal(Array.isArray(summary.alerts), true)
+  assert.equal(summary.alerts.length, 1)
+  assert.equal(summary.alerts[0].code, 'daily-cost-high')
+  // 提醒与卡片用的是同一份账本（口径不可能对不上）
+  assert.match(summary.alerts[0].detail, new RegExp(`¥${summary.today.cost.toFixed(2)}`))
 })

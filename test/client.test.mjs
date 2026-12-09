@@ -433,3 +433,57 @@ test('图表组件能渲染：有数据/空数据都不抛错、不吐 NaN', asy
   // 空数据走的是「今日暂无用量」，同样不能崩。
   assert.match(JSON.stringify([HourlyTrend({ hours: [], selected: null, onSelect: () => {} })]), /今日暂无用量/)
 })
+
+test('提醒：面板出提醒条，底部入口变红并前置 ⚠', async () => {
+  const record = await loadClientBundle()
+  const exports = record.factory((id) => {
+    if (id === 'react') return recordingReact()
+    throw new Error(`unexpected require: ${id}`)
+  })
+
+  const AlertBlock = exports.__alertBlock
+  const alert = { code: 'balance-low', level: 'warn', title: '余额偏低', detail: '余额 ¥3.20，低于提醒线 ¥5.00' }
+  const tree = JSON.stringify([AlertBlock({ alerts: [alert] })])
+  assert.match(tree, /余额偏低/)
+  assert.match(tree, /3\.20/)
+  assert.match(tree, /⚠/)
+  // 没提醒时整块不渲染（不留空壳）
+  assert.equal(AlertBlock({ alerts: [] }), null)
+  assert.equal(AlertBlock({}), null)
+
+  // 底部入口：有提醒时把余额文本换成 ⚠ + 提醒标题
+  globalThis.fetch = async () => ({
+    ok: true,
+    status: 200,
+    text: async () =>
+      JSON.stringify({
+        ...payloadWith([], []),
+        alerts: [alert],
+        pricing: { peak: { isPeak: false }, live: false },
+      }),
+  })
+  const components = new Map()
+  const disposers = []
+  const ctx = {
+    slots: {
+      inject: (_name, callback) => callback(),
+      register: (spec, component) => {
+        components.set(spec.id ?? spec.name, component)
+        return () => {}
+      },
+    },
+    effect: (callback) => {
+      const dispose = callback()
+      if (typeof dispose === 'function') disposers.push(dispose)
+    },
+  }
+  exports.apply(ctx)
+  await new Promise((resolve) => setTimeout(resolve, 30))
+  for (const dispose of disposers) dispose()
+
+  const dock = components.get('balance-meter')
+  assert.equal(typeof dock, 'function')
+  const dockTree = JSON.stringify(dock({}))
+  assert.match(dockTree, /⚠ 余额偏低/)
+  assert.match(dockTree, /本会话/)
+})
