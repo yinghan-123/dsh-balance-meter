@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { buildCsv } from '../lib/aggregate.js'
+import { fingerprintOf } from '../lib/fingerprint.js'
 import { DISCLAIMER, alertsOf, createUsageStore, normalizeConfig, spentFromSamples } from '../lib/store.js'
 import { registerExportRoute } from '../lib/route.js'
 
@@ -396,4 +397,56 @@ test('余额差分反推实测扣费：下降算消耗、上升算充值', () =>
   ])
   assert.equal(down.spent, 10)
   assert.equal(down.recharged, false)
+})
+
+test('模型指纹：渠道、身份、能力三组判定', () => {
+  // ① 官方直连 + 现行模型名 + 高缓存命中 → 官方
+  const official = fingerprintOf('deepseek/deepseek-flash', {
+    input: 200_000, cacheRead: 60_000_000, output: 150_000, calls: 200,
+  })
+  assert.equal(official.channel, 'official')
+  assert.equal(official.identity, 'official-model')
+  assert.equal(official.verdict, 'official')
+  assert.equal(official.priced, true)
+  assert.equal(official.capabilities.caching, 'strong')
+  assert.ok(official.capabilities.cacheRate > 0.99)
+
+  // ② 官方旧名 → 别名，按脚注计入 flash
+  const alias = fingerprintOf('deepseek/deepseek-chat', { input: 100, cacheRead: 900, output: 50 })
+  assert.equal(alias.identity, 'alias')
+  assert.equal(alias.canonical, 'deepseek-flash')
+  assert.equal(alias.verdict, 'alias')
+
+  // ③ 第三方渠道：名字对也不算数
+  const thirdParty = fingerprintOf('openrouter/deepseek/deepseek-flash', {
+    input: 1000, cacheRead: 0, output: 500,
+  })
+  assert.equal(thirdParty.channel, 'third-party')
+  assert.equal(thirdParty.verdict, 'third-party')
+  assert.equal(thirdParty.tone, 'warn')
+
+  // ④ 官方渠道但型号不认识 → 没价
+  const unknownModel = fingerprintOf('deepseek/some-new-model', { input: 100, output: 10 })
+  assert.equal(unknownModel.identity, 'unknown-model')
+  assert.equal(unknownModel.priced, false)
+  assert.equal(unknownModel.verdict, 'unknown-model')
+
+  // ⑤ 官方渠道 + 输入很大却零命中 → 疑似转发
+  const suspect = fingerprintOf('deepseek/deepseek-flash', {
+    input: 50_000, cacheRead: 0, output: 1000,
+  })
+  assert.equal(suspect.verdict, 'suspect-forwarded')
+  assert.equal(suspect.capabilities.caching, 'none')
+
+  // ⑥ 小输入零命中不算可疑：没有可命中的前缀很正常
+  const small = fingerprintOf('deepseek/deepseek-flash', { input: 100, cacheRead: 0, output: 10 })
+  assert.notEqual(small.verdict, 'suspect-forwarded')
+
+  // ⑦ 推理 token 占比与每请求输出
+  const reasoning = fingerprintOf('deepseek/deepseek-v4-pro', {
+    input: 100, output: 1000, reasoning: 400, calls: 10,
+  })
+  assert.equal(reasoning.capabilities.reasoning, 'on')
+  assert.equal(reasoning.capabilities.reasoningShare, 0.4)
+  assert.equal(reasoning.capabilities.outputPerCall, 100)
 })

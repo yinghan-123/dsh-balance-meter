@@ -752,3 +752,68 @@ test('实测 vs 估算：并列显示并标出偏差与充值提示', async () =
   const empty = JSON.stringify([block({ actual: { today: { available: false }, month: { available: false } } })])
   assert.match(empty, /还没有足够的余额样本/)
 })
+
+test('模型指纹：列表行带徽章，详情块列出证据与补价建议', async () => {
+  const record = await loadClientBundle()
+  const exports = record.factory((id) => {
+    if (id === 'react') return recordingReact()
+    throw new Error(`unexpected require: ${id}`)
+  })
+  const { FingerprintBadge, FingerprintBlock } = exports.__fingerprint
+  const prints = [
+    {
+      key: 'deepseek/deepseek-flash',
+      provider: 'deepseek',
+      model: 'deepseek-flash',
+      channel: 'official',
+      identity: 'official-model',
+      canonical: 'deepseek-flash',
+      priced: true,
+      capabilities: { cacheRate: 0.99, caching: 'strong', reasoning: 'on', reasoningShare: 0.2, outputPerCall: 500 },
+      verdict: 'official',
+      label: '官方直连',
+      tone: 'ok',
+      evidence: ['渠道 deepseek：官方直连', '缓存命中 99.0%'],
+    },
+    {
+      key: 'openrouter/deepseek/deepseek-flash',
+      provider: 'openrouter',
+      model: 'deepseek/deepseek-flash',
+      channel: 'third-party',
+      identity: 'unknown-model',
+      canonical: 'deepseek/deepseek-flash',
+      priced: false,
+      capabilities: { cacheRate: 0, caching: 'none', reasoning: 'off', reasoningShare: 0, outputPerCall: 100 },
+      verdict: 'third-party',
+      label: '第三方渠道',
+      tone: 'warn',
+      evidence: ['provider 是 openrouter，不是官方直连'],
+    },
+  ]
+
+  // 徽章：文案与颜色级别
+  const badge = JSON.stringify([FingerprintBadge({ fingerprint: prints[0] })])
+  assert.match(badge, /官方直连/)
+  const warnBadge = JSON.stringify([FingerprintBadge({ fingerprint: prints[1] })])
+  assert.match(warnBadge, /第三方渠道/)
+
+  // 详情块：两行模型 + 证据 + 没价的补价建议
+  const tree = JSON.stringify([FingerprintBlock({ fingerprints: prints })])
+  assert.match(tree, /模型指纹/)
+  assert.match(tree, /1 个需要留意/)
+  assert.match(tree, /缓存命中 99\.0%/)
+  assert.match(tree, /priceOverrides/)
+
+  // 空数据时整块不渲染
+  assert.equal(FingerprintBlock({ fingerprints: [] }), null)
+  assert.equal(FingerprintBadge({}), null)
+
+  // 按模型列表行也带徽章
+  const rows = JSON.stringify([
+    exports.__modelRows({
+      models: [{ key: 'deepseek/deepseek-flash', input: 100, cacheRead: 900, output: 50, cost: 0.01, pricedModels: 1 }],
+      fingerprints: prints,
+    }),
+  ])
+  assert.match(rows, /官方直连/)
+})
