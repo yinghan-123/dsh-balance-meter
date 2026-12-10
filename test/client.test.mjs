@@ -722,3 +722,33 @@ test('按模型分段：图表可切分段口径，模型颜色稳定', async ()
   assert.match(rows, /命中率 70\.0%/)
   assert.match(rows, /占比 100\.0%/)
 })
+
+test('实测 vs 估算：并列显示并标出偏差与充值提示', async () => {
+  const record = await loadClientBundle()
+  const exports = record.factory((id) => {
+    if (id === 'react') return recordingReact()
+    throw new Error(`unexpected require: ${id}`)
+  })
+  const block = exports.__actualVsEstimated
+  const tree = JSON.stringify([
+    block({
+      actual: {
+        today: { spent: 2.4, samples: 5, available: true, recharged: false },
+        month: { spent: 7.8, samples: 5, available: true, recharged: true },
+        samples: 5,
+      },
+      today: { cost: 2.0 },
+      month: { cost: 8.5 },
+    }),
+  ])
+  assert.match(tree, /实测扣费 vs 估算/)
+  assert.match(tree, /今日：实测 ¥2\.40 · 估算 ¥2\.00/)
+  assert.match(tree, /偏差 ¥0\.40/)
+  assert.match(tree, /20\.0%/)
+  // 充值提示必须出现
+  assert.match(tree, /期间有充值/)
+
+  // 没有样本时说明原因，而不是显示 0
+  const empty = JSON.stringify([block({ actual: { today: { available: false }, month: { available: false } } })])
+  assert.match(empty, /还没有足够的余额样本/)
+})

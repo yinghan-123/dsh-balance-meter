@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { buildCsv } from '../lib/aggregate.js'
-import { DISCLAIMER, alertsOf, createUsageStore, normalizeConfig } from '../lib/store.js'
+import { DISCLAIMER, alertsOf, createUsageStore, normalizeConfig, spentFromSamples } from '../lib/store.js'
 import { registerExportRoute } from '../lib/route.js'
 
 /** 一条助手消息事件（带 usage）。 */
@@ -369,4 +369,31 @@ test('运行态诊断：把版本号与按模型分组写进文件', async () =>
   assert.equal(payload.hasByDayModel, true)
   assert.equal(payload.dayModelEntries, 1)
   assert.ok(payload.totalTokens > 0)
+})
+
+test('余额差分反推实测扣费：下降算消耗、上升算充值', () => {
+  // 100 → 94（消耗 6）→ 120（充值 26）：净消耗只有 6，充值不算消耗。
+  const result = spentFromSamples([
+    { at: 1, total: 100 },
+    { at: 2, total: 94 },
+    { at: 3, total: 120 },
+  ])
+  assert.equal(result.spent, 6)
+  assert.equal(result.samples, 2)
+  assert.equal(result.available, true)
+  assert.equal(result.recharged, true, '期间充值要标出来')
+
+  // 只有一个样本时没有差分可言
+  const single = spentFromSamples([{ at: 1, total: 100 }])
+  assert.equal(single.available, false)
+  assert.equal(single.spent, 0)
+
+  // 连续下降累加
+  const down = spentFromSamples([
+    { at: 1, total: 100 },
+    { at: 2, total: 95 },
+    { at: 3, total: 90 },
+  ])
+  assert.equal(down.spent, 10)
+  assert.equal(down.recharged, false)
 })
