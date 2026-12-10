@@ -817,3 +817,40 @@ test('模型指纹：列表行带徽章，详情块列出证据与补价建议',
   ])
   assert.match(rows, /官方直连/)
 })
+
+test('分页与头像：列表分页可翻，头像由 Host 下发的 data URI 渲染', async () => {
+  const record = await loadClientBundle()
+  const exports = record.factory((id) => {
+    if (id === 'react') return recordingReact()
+    throw new Error(`unexpected require: ${id}`)
+  })
+  const { FingerprintBadge, FingerprintBlock } = exports.__fingerprint
+  const prints = Array.from({ length: 20 }, (_, index) => ({
+    key: `deepseek-account/model-${index}`,
+    provider: 'deepseek-account',
+    model: `model-${index}`,
+    channel: 'official',
+    identity: 'official-model',
+    authenticity: 'genuine',
+    canonical: 'deepseek-flash',
+    priced: true,
+    capabilities: { cacheRate: 0.9, caching: 'strong', reasoning: 'off', reasoningShare: 0, outputPerCall: 100 },
+    verdict: 'official',
+    label: '官方直连',
+    tone: 'ok',
+    avatar: 'data:image/svg+xml;charset=utf-8,%3Csvg%3E%3C/svg%3E',
+    evidence: ['渠道 deepseek-account：官方直连'],
+  }))
+
+  // 20 条、每页 8 条 → 3 页；第一页只出 8 行
+  const tree = JSON.stringify([FingerprintBlock({ fingerprints: prints })])
+  assert.match(tree, /1 \/ 3 页 · 共 20 条/)
+  assert.match(tree, /›/)
+  assert.match(tree, /data:image\/svg\+xml/)
+  // 头像要真的渲染出来
+  assert.match(tree, /"src":"data:image\/svg\+xml/)
+
+  // 少于一页时只显示总数
+  const small = JSON.stringify([FingerprintBlock({ fingerprints: prints.slice(0, 3) })])
+  assert.match(small, /共 3 条/)
+})

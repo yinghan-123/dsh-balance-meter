@@ -415,14 +415,18 @@ test('模型指纹：渠道、身份、能力三组判定', () => {
   const alias = fingerprintOf('deepseek/deepseek-chat', { input: 100, cacheRead: 900, output: 50 })
   assert.equal(alias.identity, 'alias')
   assert.equal(alias.canonical, 'deepseek-flash')
-  assert.equal(alias.verdict, 'alias')
+  // 别名也是真的（官方旧名按脚注计入），但标签要说清它其实是 flash
+  assert.equal(alias.authenticity, 'genuine')
+  assert.equal(alias.verdict, 'official')
+  assert.match(alias.label, /官方别名 → deepseek-flash/)
 
-  // ③ 第三方渠道：名字对也不算数
+  // ③ 第三方渠道却挂着 DeepSeek 的名字：算「冒名」（名字是真的，来源不可信）
   const thirdParty = fingerprintOf('openrouter/deepseek/deepseek-flash', {
     input: 1000, cacheRead: 0, output: 500,
   })
   assert.equal(thirdParty.channel, 'third-party')
-  assert.equal(thirdParty.verdict, 'third-party')
+  assert.equal(thirdParty.authenticity, 'claimed')
+  assert.equal(thirdParty.verdict, 'claimed')
   assert.equal(thirdParty.tone, 'warn')
 
   // ④ 官方渠道但型号不认识 → 没价
@@ -449,4 +453,38 @@ test('模型指纹：渠道、身份、能力三组判定', () => {
   assert.equal(reasoning.capabilities.reasoning, 'on')
   assert.equal(reasoning.capabilities.reasoningShare, 0.4)
   assert.equal(reasoning.capabilities.outputPerCall, 100)
+})
+
+test('模型指纹：官方 provider 是 deepseek-account，第三方冒名能识别', () => {
+  // 真实数据里的 provider 名是 deepseek-account（DSH 的官方账户服务），
+  // 之前只认 deepseek，把官方误判成了第三方。
+  const official = fingerprintOf('deepseek-account/deepseek-flash', {
+    input: 200_000, cacheRead: 60_000_000, output: 150_000, calls: 200,
+  })
+  assert.equal(official.channel, 'official')
+  assert.equal(official.authenticity, 'genuine')
+  assert.equal(official.verdict, 'official')
+  assert.equal(official.tone, 'ok')
+
+  // 第三方挂着 DeepSeek 的名字：名字是真的，来源不可信 —— 这就是「真假」
+  const claimed = fingerprintOf('skay-ai/deepseek-flash', {
+    input: 1000, cacheRead: 0, output: 500,
+  })
+  assert.equal(claimed.channel, 'third-party')
+  assert.equal(claimed.authenticity, 'claimed')
+  assert.equal(claimed.verdict, 'claimed')
+  assert.equal(claimed.tone, 'warn')
+  assert.match(claimed.label, /冒名/)
+
+  // 第三方 + 非 DeepSeek 型号：纯第三方模型
+  const foreign = fingerprintOf('skay-ai/minimax-m3.1-flash-free', {
+    input: 1000, cacheRead: 0, output: 500,
+  })
+  assert.equal(foreign.authenticity, 'foreign')
+  assert.equal(foreign.verdict, 'third-party')
+
+  // 官方渠道的陌生型号：官方新型号，不是第三方
+  const officialNew = fingerprintOf('deepseek-account/brand-new', { input: 10, output: 1 })
+  assert.equal(officialNew.authenticity, 'official-new')
+  assert.equal(officialNew.verdict, 'unknown-model')
 })
