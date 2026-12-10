@@ -55,6 +55,7 @@ function makeStore(sessions, config = {}) {
     getSessionQuery: () => makeQuery(sessions),
     getAccount: () => undefined,
     config: normalizeConfig(config),
+    version: '0.0.0-test',
   })
 }
 
@@ -349,4 +350,23 @@ test('按模型分组：按日与按小时都能拆出模型', async () => {
   assert.ok(hourRow)
   const hourSum = hourRow.models.reduce((acc, model) => acc + model.input + model.cacheRead + model.output, 0)
   assert.equal(hourSum, summary.today.tokens)
+})
+
+test('运行态诊断：把版本号与按模型分组写进文件', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bm-diag-'))
+  const file = join(dir, 'diag.json')
+  const now = Date.now()
+  const store = makeStore(
+    { s1: [message(1, now, { inputTokens: 100, outputTokens: 10 }, { model: 'deepseek-flash' })] },
+    { debugFile: file },
+  )
+  await store.summary({})
+  // 写盘是异步的：等一拍再读
+  await new Promise((resolve) => setTimeout(resolve, 120))
+  const payload = JSON.parse(readFileSync(file, 'utf8'))
+  assert.equal(payload.kind, 'summary-diagnostics')
+  assert.equal(payload.version, '0.0.0-test')
+  assert.equal(payload.hasByDayModel, true)
+  assert.equal(payload.dayModelEntries, 1)
+  assert.ok(payload.totalTokens > 0)
 })
