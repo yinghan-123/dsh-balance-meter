@@ -854,3 +854,38 @@ test('分页与头像：列表分页可翻，头像由 Host 下发的 data URI �
   const small = JSON.stringify([FingerprintBlock({ fingerprints: prints.slice(0, 3) })])
   assert.match(small, /共 3 条/)
 })
+
+test('面板分标签页：五个标签 + 角色卡 + 娘化形象', async () => {
+  const record = await loadClientBundle()
+  const exports = record.factory((id) => {
+    if (id === 'react') return recordingReact()
+    throw new Error(`unexpected require: ${id}`)
+  })
+  const tree = JSON.stringify([exports.__panel({ open: true, onClose: () => {} })])
+  // 五个标签页
+  for (const label of ['概览', '图表', '模型', '会话', '导出']) {
+    assert.match(tree, new RegExp(label))
+  }
+  // 标签栏存在，且当前页高亮
+  assert.match(tree, /"aria-pressed":true/)
+
+  // 角色卡：84px 大图 + 设定文字
+  const card = JSON.stringify([
+    exports.__characterCard({
+      modelKey: 'deepseek-account/deepseek-flash',
+      fingerprint: {
+        key: 'deepseek-account/deepseek-flash',
+        provider: 'deepseek-account',
+        authenticity: 'genuine',
+        verdict: 'official',
+        label: '官方直连',
+        tone: 'ok',
+        avatar: 'data:image/svg+xml;charset=utf-8,%3Csvg%3E%3C/svg%3E',
+        lore: '蓝渐变长发、呆毛与鲸鱼头鳍的「鲸鱼娘」；主吃白饭，聪明但懒、傲娇嘴甜，不许被叫胖。',
+      },
+    }),
+  ])
+  assert.match(card, /鲸鱼娘/)
+  assert.match(card, /data:image\/svg\+xml/)
+  assert.match(card, /"width":84/)
+})

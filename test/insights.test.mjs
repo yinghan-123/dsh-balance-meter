@@ -488,3 +488,25 @@ test('模型指纹：官方 provider 是 deepseek-account，第三方冒名能�
   assert.equal(officialNew.authenticity, 'official-new')
   assert.equal(officialNew.verdict, 'unknown-model')
 })
+
+test('娘化形象：DeepSeek 系画鲸鱼娘，MiniMax 系画月半猫', async () => {
+  const { avatarKindOf, avatarDataUri, avatarLoreOf } = await import('../lib/avatars.js')
+  // DeepSeek 官方 → 鲸鱼娘
+  const whale = avatarKindOf({ provider: 'deepseek-account', model: 'deepseek-flash', authenticity: 'genuine' })
+  assert.equal(whale, 'whale')
+  assert.match(avatarLoreOf({ provider: 'deepseek-account' }), /鲸鱼娘/)
+
+  // MiniMax / 海螺 → 月半猫
+  const cat = avatarKindOf({ provider: 'skay-ai', model: 'minimax-m3.1-flash-free', authenticity: 'foreign' })
+  assert.equal(cat, 'cat')
+  assert.match(avatarLoreOf({ provider: 'skay-ai', model: 'minimax' }), /月半猫/)
+
+  // 其它第三方 → 通用萌系
+  assert.equal(avatarKindOf({ provider: 'openai', model: 'gpt-x', authenticity: 'foreign' }), 'girl')
+
+  // data URI 必须可用：# 要被编码，否则会被截断
+  const uri = avatarDataUri('deepseek-account/deepseek-flash', { provider: 'deepseek-account' })
+  assert.match(uri, /^data:image\/svg\+xml;charset=utf-8,/)
+  assert.ok(!uri.includes('#'), 'SVG 里的 # 必须编码')
+  assert.ok(uri.includes('%3Csvg'), 'SVG 标签应被编码')
+})
