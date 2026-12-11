@@ -838,17 +838,20 @@ test('分页与头像：列表分页可翻，头像由 Host 下发的 data URI �
     verdict: 'official',
     label: '官方直连',
     tone: 'ok',
-    avatar: 'data:image/svg+xml;charset=utf-8,%3Csvg%3E%3C/svg%3E',
+    avatar: '/plugins/@deepseek-ai/dsh-client-ui-brand-official/assets/breach-atlas-43c5305a3d4d.webp',
+    avatarFrame: 12,
+    avatarBadge: { bg: '#eaf3ff', fg: '#2b4c7e', text: 'DS' },
     evidence: ['渠道 deepseek-account：官方直连'],
   }))
 
   // 20 条、每页 8 条 → 3 页；第一页只出 8 行
   const tree = JSON.stringify([FingerprintBlock({ fingerprints: prints })])
-  assert.match(tree, /1 \/ 3 页 · 共 20 条/)
-  assert.match(tree, /›/)
-  assert.match(tree, /data:image\/svg\+xml/)
+  assert.match(tree, /1 \/ 3 页/)
+  assert.match(tree, /下一页/)
+  assert.match(tree, /backgroundImage/)
   // 头像要真的渲染出来
-  assert.match(tree, /"src":"data:image\/svg\+xml/)
+  // 形象用真实图片 URL（背景图），不再是 SVG data URI
+  assert.match(tree, /"backgroundImage":"url\(\/plugins\//)
 
   // 少于一页时只显示总数
   const small = JSON.stringify([FingerprintBlock({ fingerprints: prints.slice(0, 3) })])
@@ -880,12 +883,14 @@ test('面板分标签页：五个标签 + 角色卡 + 娘化形象', async () =>
         verdict: 'official',
         label: '官方直连',
         tone: 'ok',
-        avatar: 'data:image/svg+xml;charset=utf-8,%3Csvg%3E%3C/svg%3E',
+        avatar: '/plugins/@deepseek-ai/dsh-client-ui-brand-official/assets/breach-atlas-43c5305a3d4d.webp',
+    avatarFrame: 12,
+    avatarBadge: { bg: '#eaf3ff', fg: '#2b4c7e', text: 'DS' },
         lore: '蓝渐变长发、呆毛与鲸鱼头鳍的「鲸鱼娘」；主吃白饭，聪明但懒、傲娇嘴甜，不许被叫胖。',
       },
     }),
   ])
   assert.match(card, /鲸鱼娘/)
-  assert.match(card, /data:image\/svg\+xml/)
+  assert.match(card, /backgroundImage/)
   assert.match(card, /"width":84/)
 })

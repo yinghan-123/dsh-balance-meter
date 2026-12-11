@@ -489,24 +489,31 @@ test('模型指纹：官方 provider 是 deepseek-account，第三方冒名能�
   assert.equal(officialNew.verdict, 'unknown-model')
 })
 
-test('娘化形象：DeepSeek 系画鲸鱼娘，MiniMax 系画月半猫', async () => {
-  const { avatarKindOf, avatarDataUri, avatarLoreOf } = await import('../lib/avatars.js')
-  // DeepSeek 官方 → 鲸鱼娘
+test('形象用真实图片：DeepSeek 用官方像素鲸鱼图集，用户配图优先', async () => {
+  const { avatarKindOf, avatarOf, whaleFrameStyle, OFFICIAL_WHALE_ATLAS } = await import('../lib/avatars.js')
+  // DeepSeek 官方 → 官方像素鲸鱼图集（真实 webp）
   const whale = avatarKindOf({ provider: 'deepseek-account', model: 'deepseek-flash', authenticity: 'genuine' })
   assert.equal(whale, 'whale')
-  assert.match(avatarLoreOf({ provider: 'deepseek-account' }), /鲸鱼娘/)
+  const shape = avatarOf('deepseek-account/deepseek-flash', { provider: 'deepseek-account', authenticity: 'genuine' })
+  assert.equal(shape.image, OFFICIAL_WHALE_ATLAS)
+  assert.match(OFFICIAL_WHALE_ATLAS, /breach-atlas.*\.webp$/)
+  assert.equal(typeof shape.frame, 'number')
+  assert.ok(shape.frame >= 0 && shape.frame < 137)
 
-  // MiniMax / 海螺 → 月半猫
+  // MiniMax → 月半猫族，但没有内置图片（版权），显示文字徽标
   const cat = avatarKindOf({ provider: 'skay-ai', model: 'minimax-m3.1-flash-free', authenticity: 'foreign' })
   assert.equal(cat, 'cat')
-  assert.match(avatarLoreOf({ provider: 'skay-ai', model: 'minimax' }), /月半猫/)
+  const catShape = avatarOf('skay-ai/minimax-m3.1-flash-free', { provider: 'skay-ai', model: 'minimax-m3.1-flash-free' })
+  assert.equal(catShape.image, null)
+  assert.ok(catShape.badge.text.length > 0)
 
-  // 其它第三方 → 通用萌系
-  assert.equal(avatarKindOf({ provider: 'openai', model: 'gpt-x', authenticity: 'foreign' }), 'girl')
+  // 用户配的图优先
+  const custom = avatarOf('skay-ai/minimax-m3.1-flash-free', { provider: 'skay-ai' }, { 'skay-ai/minimax-m3.1-flash-free': 'https://example.com/cat.png' })
+  assert.equal(custom.image, 'https://example.com/cat.png')
 
-  // data URI 必须可用：# 要被编码，否则会被截断
-  const uri = avatarDataUri('deepseek-account/deepseek-flash', { provider: 'deepseek-account' })
-  assert.match(uri, /^data:image\/svg\+xml;charset=utf-8,/)
-  assert.ok(!uri.includes('#'), 'SVG 里的 # 必须编码')
-  assert.ok(uri.includes('%3Csvg'), 'SVG 标签应被编码')
+  // 图集裁帧：CSS sprite 定位
+  const style = whaleFrameStyle(0)
+  assert.match(style.backgroundImage, /breach-atlas.*\.webp/)
+  assert.equal(style.backgroundSize, '1200% 1200%')
+  assert.equal(style.backgroundPosition, '0% 0%')
 })

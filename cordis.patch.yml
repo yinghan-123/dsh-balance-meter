@@ -22,6 +22,9 @@
 #   historyDays: 30            # 面板「近 N 天」柱状图的天数
 #   topModels: 8               # 按模型拆分最多显示几个
 #   topSessions: 8             # 会话排行最多显示几个（0.23.0 起）
+#   avatarImages:               # 给模型指定形象图片（0.29.0 起）
+#     deepseek-account/deepseek-flash: "https://example.com/whale.png"
+#     skay-ai/minimax-m3.1-flash-free: "https://example.com/cat.png"
 #   alertBalanceBelow: 5       # 余额低于这个数（元）时提醒；0 = 关（0.23.5 起）
 #   alertDailyCostAbove: 5     # 今日花费超过这个数（元）时提醒；0 = 关
 #   alertMonthlyCostAbove: 50  # 本月花费超过这个数（元）时提醒；0 = 关
