@@ -838,8 +838,8 @@ test('分页与头像：列表分页可翻，头像由 Host 下发的 data URI �
     verdict: 'official',
     label: '官方直连',
     tone: 'ok',
-    avatar: '/plugins/@deepseek-ai/dsh-client-ui-brand-official/assets/breach-atlas-43c5305a3d4d.webp',
-    avatarFrame: 12,
+    avatar: 'https://raw.githubusercontent.com/Small-tailqwq/dsh-deep-whale/main/orca-link/assets/source/status-character/neutral.png',
+    avatarFrame: null,
     avatarBadge: { bg: '#eaf3ff', fg: '#2b4c7e', text: 'DS' },
     evidence: ['渠道 deepseek-account：官方直连'],
   }))
@@ -848,10 +848,10 @@ test('分页与头像：列表分页可翻，头像由 Host 下发的 data URI �
   const tree = JSON.stringify([FingerprintBlock({ fingerprints: prints })])
   assert.match(tree, /1 \/ 3 页/)
   assert.match(tree, /下一页/)
-  assert.match(tree, /backgroundImage/)
+  assert.match(tree, /"src":"https:\/\/raw\.githubusercontent\.com\//)
   // 头像要真的渲染出来
   // 形象用真实图片 URL（背景图），不再是 SVG data URI
-  assert.match(tree, /"backgroundImage":"url\(\/plugins\//)
+  assert.match(tree, /"src":"https:\/\/raw\.githubusercontent\.com\//)
 
   // 少于一页时只显示总数
   const small = JSON.stringify([FingerprintBlock({ fingerprints: prints.slice(0, 3) })])
@@ -883,14 +883,14 @@ test('面板分标签页：五个标签 + 角色卡 + 娘化形象', async () =>
         verdict: 'official',
         label: '官方直连',
         tone: 'ok',
-        avatar: '/plugins/@deepseek-ai/dsh-client-ui-brand-official/assets/breach-atlas-43c5305a3d4d.webp',
-    avatarFrame: 12,
+        avatar: 'https://raw.githubusercontent.com/Small-tailqwq/dsh-deep-whale/main/orca-link/assets/source/status-character/neutral.png',
+    avatarFrame: null,
     avatarBadge: { bg: '#eaf3ff', fg: '#2b4c7e', text: 'DS' },
         lore: '蓝渐变长发、呆毛与鲸鱼头鳍的「鲸鱼娘」；主吃白饭，聪明但懒、傲娇嘴甜，不许被叫胖。',
       },
     }),
   ])
   assert.match(card, /鲸鱼娘/)
-  assert.match(card, /backgroundImage/)
+  assert.match(card, /"src":"https:\/\/raw\.githubusercontent\.com\//)
   assert.match(card, /"width":84/)
 })

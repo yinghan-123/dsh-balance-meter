@@ -170,7 +170,7 @@ node --test test/*.test.mjs
 
 ### 模型形象：用真实图片
 
-形象一律是**图片**，不再画 SVG。三种来源，优先级从高到低：
+形象一律是**真实图片**，不再画 SVG。三种来源，优先级从高到低：
 
 1. **`config.avatarImages` 里用户自己配的图**（键是 `provider/model`）——想用哪张娘化图就用哪张：
 
@@ -183,11 +183,20 @@ node --test test/*.test.mjs
    图也可以放进插件包的 `assets/` 目录，然后用同源路径
    `/plugins/dsh-balance-meter/assets/xxx.png` 引用——这样离线可用。
 
-2. **DeepSeek 官方的像素鲸鱼图集**（DSH 自带的真实 webp，随 DSH 一起升级）：
-   `/plugins/@deepseek-ai/dsh-client-ui-brand-official/assets/breach-atlas-43c5305a3d4d.webp`。
-   那是一张 12 列 × 137 帧的动画图集（每帧 192×108，见官方 `renderer.ts` 的 `ATLAS`），
-   用 CSS `background-position` 按 sprite 公式裁出单帧当头像；帧号按模型名哈希选取，
-   所以**同一个模型永远是同一帧**。
+2. **DeepSeek 系默认用「鲸鱼娘」立绘**（社区二创，真实 PNG）：
+
+   ```
+   https://raw.githubusercontent.com/Small-tailqwq/dsh-deep-whale/main/orca-link/assets/source/status-character/neutral.png
+   ```
+
+   444×444 透明 PNG，黑发女仆、鲸鱼耳尾——这才是「娘化形象」，不是像素鲸鱼。
+
+   > **署名与许可**（该素材的 `LICENSE-ARTWORK` / `NOTICE` 要求保留）：
+   > 一创：**上善** —— 鲸鱼娘角色形象原作者（<https://www.pixiv.net/users/62155430>）；
+   > 二创：**Small-tailqwq** —— `dsh-deep-whale` 皮肤的状态立绘（<https://github.com/Small-tailqwq>）。
+   > 许可 **CC BY-NC-SA 4.0**（署名 / 非商业 / 相同方式共享）。
+   > 这里用 raw 直链**引用**（不打包进安装包），但署名与非商业条款依然适用——
+   > 使用本插件即表示你知晓该素材的这三项条件。
 
 3. 都没有时显示**文字徽标**（模型名首字母 + 配色），不留空白。
 
@@ -304,6 +313,7 @@ node tools/verify-cost.mjs <projcache目录> ./lib
 
 ## 变更
 
+- **0.30.0**：模型形象换成**真正的鲸鱼娘立绘**（社区二创，444×444 透明 PNG，黑发女仆 + 鲸鱼耳尾），来自 `dsh-deep-whale` 皮肤的 `status-character/neutral.png`，raw 直链引用；渲染改用 `<img>` + `object-fit: contain`（此前用 background + cover 会把**全身立绘裁成中间一块**，看不出是谁）。README 补齐素材的**署名链与许可**（一创 上善 → 二创 Small-tailqwq，CC BY-NC-SA 4.0）。
 - **0.29.0**：分页按钮改成**文字按钮**（上一页 / 下一页，13px 字、56×28 最小点击区）——之前 10px 的 `‹`/`›` 在窄面板里几乎看不见。模型形象改为**用真实图片**：新增 `config.avatarImages`（用户为每个 `provider/model` 指定图片 URL，或放进插件包 `assets/` 后用 `/plugins/dsh-balance-meter/assets/xxx.png` 同源引用）；DeepSeek 系默认用 DSH 自带的**官方像素鲸鱼图集**（12×137 帧 webp，按模型名哈希裁帧，同一模型永远同一帧）；没有图片时显示文字徽标，不再画 SVG。
 - **0.28.0**：面板改为**五个标签页**（概览 / 图表 / 模型 / 会话 / 导出），横向可滚动；**模型娘化形象**按联网查证的公开设定重绘——DeepSeek 系画「鲸鱼娘」（蓝渐变长发、呆毛、鲸鱼头鳍、蓝白长裙），MiniMax 系画「月半猫」（蓝色胖猫），其它第三方画通用萌系；「模型」页加 84px 角色卡与设定文字。计费口径说明与免责声明改为常驻底部，不随标签切换。
 - **0.27.0**：**修掉官方被误判成第三方**——真实数据里 provider 名是 `deepseek-account`（DSH 的 DeepSeek 官方账户服务），之前只认 `deepseek`。新增**模型真伪**维度：第三方渠道却挂着 DeepSeek 的型号名 → 判为「冒名」（名字是真的，来源不可信）。新增**模型二次元形象**（`lib/avatars.js`，内联 SVG 的 data URI，按真实身份分档：官方带绿勾、冒名带警示三角、第三方带叉号）。新增**分页**：模型指纹每页 8 条、逐轮明细每页 10 轮（取代原先「只显示最近 40 轮」的静默截断）。

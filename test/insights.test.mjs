@@ -490,15 +490,15 @@ test('模型指纹：官方 provider 是 deepseek-account，第三方冒名能�
 })
 
 test('形象用真实图片：DeepSeek 用官方像素鲸鱼图集，用户配图优先', async () => {
-  const { avatarKindOf, avatarOf, whaleFrameStyle, OFFICIAL_WHALE_ATLAS } = await import('../lib/avatars.js')
+  const { avatarKindOf, avatarOf, whaleFrameStyle, WHALE_GIRL_ART, OFFICIAL_WHALE_ATLAS } = await import('../lib/avatars.js')
   // DeepSeek 官方 → 官方像素鲸鱼图集（真实 webp）
   const whale = avatarKindOf({ provider: 'deepseek-account', model: 'deepseek-flash', authenticity: 'genuine' })
   assert.equal(whale, 'whale')
   const shape = avatarOf('deepseek-account/deepseek-flash', { provider: 'deepseek-account', authenticity: 'genuine' })
-  assert.equal(shape.image, OFFICIAL_WHALE_ATLAS)
-  assert.match(OFFICIAL_WHALE_ATLAS, /breach-atlas.*\.webp$/)
-  assert.equal(typeof shape.frame, 'number')
-  assert.ok(shape.frame >= 0 && shape.frame < 137)
+  // 默认形象是鲸鱼娘立绘（社区二创真实图片，raw 直链引用）
+  assert.equal(shape.image, WHALE_GIRL_ART)
+  assert.match(WHALE_GIRL_ART, /dsh-deep-whale.*neutral\.png$/)
+  assert.equal(shape.frame, null, '立绘是整张图，不是图集帧')
 
   // MiniMax → 月半猫族，但没有内置图片（版权），显示文字徽标
   const cat = avatarKindOf({ provider: 'skay-ai', model: 'minimax-m3.1-flash-free', authenticity: 'foreign' })
