@@ -853,9 +853,19 @@ test('分页与头像：列表分页可翻，头像由 Host 下发的 data URI �
   // 形象用真实图片 URL（背景图），不再是 SVG data URI
   assert.match(tree, /"src":"https:\/\/raw\.githubusercontent\.com\//)
 
-  // 少于一页时只显示总数
+  // 少于一页时**分页条仍然渲染**（按钮置灰但存在）——之前直接退化成「共 N 条」，
+  // 按钮根本不进 DOM，而模型指纹每页 8 条，日常只有 1～3 个模型，
+  // 于是「分页按钮」从来就没出现过。
   const small = JSON.stringify([FingerprintBlock({ fingerprints: prints.slice(0, 3) })])
   assert.match(small, /共 3 条/)
+  assert.match(small, /仅 1 页/)
+  assert.match(small, /1 \/ 1 页/)
+  assert.match(small, /上一页/)
+  assert.match(small, /下一页/)
+  // 两颗按钮都是 disabled（不可点，但看得见）
+  assert.equal((small.match(/"disabled":true/g) ?? []).length, 2)
+  // 置灰也要看得见：opacity 不能低到等于隐形
+  assert.ok(!small.includes('"opacity":0.45'))
 })
 
 test('面板分标签页：五个标签 + 角色卡 + 娘化形象', async () => {
@@ -893,4 +903,25 @@ test('面板分标签页：五个标签 + 角色卡 + 娘化形象', async () =>
   assert.match(card, /鲸鱼娘/)
   assert.match(card, /"src":"https:\/\/raw\.githubusercontent\.com\//)
   assert.match(card, /"width":84/)
+})
+
+test('分页条始终可见：单页也渲染置灰按钮，折叠标题里带页数', async () => {
+  const record = await loadClientBundle()
+  const exports = record.factory((id) => {
+    if (id === 'react') return recordingReact()
+    throw new Error(`unexpected require: ${id}`)
+  })
+
+  // 详情表：3 轮（不足一页）时，折叠标题就写明页数，展开后分页条也在
+  const turns = [1, 2, 3].map((turn) => ({ turn, input: 10, output: 1, cost: 0.001 }))
+  const tree = JSON.stringify([exports.__detailTable({ turns, steps: [], open: true })])
+  assert.match(tree, /1 \/ 1 页/)
+  assert.match(tree, /上一页/)
+  assert.match(tree, /下一页/)
+  assert.match(tree, /仅 1 页/)
+
+  // 折叠状态下标题里也有页数（否则用户不知道展开后有分页）
+  const collapsed = JSON.stringify([exports.__detailTable({ turns, steps: [], open: false })])
+  assert.match(collapsed, /1 页/)
+  assert.match(collapsed, /明细（3 轮/)
 })
