@@ -925,3 +925,39 @@ test('分页条始终可见：单页也渲染置灰按钮，折叠标题里带�
   assert.match(collapsed, /1 页/)
   assert.match(collapsed, /明细（3 轮/)
 })
+
+test('分页条在窄屏不裁切：整条一行、按钮不可压扁、统计文字可省略', async () => {
+  const record = await loadClientBundle()
+  const exports = record.factory((id) => {
+    if (id === 'react') return recordingReact()
+    throw new Error(`unexpected require: ${id}`)
+  })
+
+  const tree = JSON.stringify([exports.__pager({ total: 20, page: 1, pageSize: 8, onPage: () => {} })])
+  // 整条永远一行：不换行就不会出现「按钮被挤到第二行只露半截」
+  assert.match(tree, /"flexWrap":"nowrap"/)
+  // 按钮与页码不可被压缩
+  assert.match(tree, /"flex":"0 0 auto"/)
+  assert.match(tree, /"whiteSpace":"nowrap"/)
+  // 唯一可压缩的是统计文字，且用省略号兜底
+  assert.match(tree, /"flex":"0 1 auto"/)
+  assert.match(tree, /"textOverflow":"ellipsis"/)
+  // 容器允许收缩，避免撑破父级
+  assert.match(tree, /"minWidth":0/)
+  assert.match(tree, /"maxWidth":"100%"/)
+
+  // 明细页的分页条是 sticky 的：长列表往下滚时它钉在顶部，不会只剩半截
+  const detail = JSON.stringify([
+    exports.__detailTable({
+      turns: [1, 2, 3].map((turn) => ({ turn, input: 10, output: 1, cost: 0.001 })),
+      steps: [],
+      open: true,
+    }),
+  ])
+  assert.match(detail, /"position":"sticky"/)
+  assert.match(detail, /"background":"var\(--dsw-alias-bg-base, #fff\)"/)
+
+  // 面板本体横向不滚动：宽内容不会把右侧分页按钮推出可视区
+  const panel = JSON.stringify([exports.__panel({ open: true, onClose: () => {} })])
+  assert.match(panel, /"overflowX":"hidden"/)
+})
