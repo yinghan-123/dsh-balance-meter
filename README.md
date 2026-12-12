@@ -101,14 +101,15 @@ config:
 lib/index.js      Host 入口（cordis 插件）：预热扫描、增量监听、注册路由
 lib/store.js      用量账本：扫描会话日志、seq 去重、余额解析、summary/export 组装
 lib/aggregate.js  纯函数：usage 提取、按日/小时/模型/会话/轮累加、命中率、CSV 渲染
-lib/fingerprint.js 模型指纹：渠道/身份/能力三组信号的判定（纯函数，可单测）
+lib/fingerprint.js 模型指纹：实测事实（端点主机/目录/元数据）+ 行为特征的判定（纯函数，可单测）
+lib/identity.js   身份探测：向宿主问端点主机、端点目录、端点元数据（带缓存与超时）
 lib/avatars.js    模型二次元形象：按身份分档的内联 SVG 头像（data URI）
 lib/pricing.js    官方价表、峰谷判定、按 split 计价（总额与峰谷两段）
 lib/price-sync.js 抓官方价格页并解析（失败回退内置价）
 lib/route.js      只读路由：summary + export（CSV/JSON，可落盘）
 lib/docs.js       只读路由：docs（联网搜索 + 官方域名过滤）、health
 lib/client.js     浏览器半（手写 __ModuleLoader__ CJS 形态，无构建）：底部入口、每条消息用量、整合面板
-test/             node --test：账本逻辑、峰谷计价、导出、客户端注册与渲染
+test/             node --test：账本逻辑、峰谷计价、导出、身份探测、客户端注册与渲染
 ```
 
 ## 口径
@@ -311,8 +312,31 @@ node tools/verify-cost.mjs <projcache目录> ./lib
 
 会话页底部入口那行也会常驻显示 `v<版本号>`，不用打开面板就能核对。
 
+## 模型指纹：实测优先，不靠名字猜
+
+指纹要回答的问题是「这个模型到底是什么、该按谁的价格算」。插件**不按名字猜**，而是向宿主问四样事实（`lib/identity.js`）：
+
+| 事实 | 来源 | 意义 |
+| --- | --- | --- |
+| 端点主机 | `ctx.llm.listConfigurableProviders()` + `ctx.get('settings')` 里的 `baseURL`；账户路由取 `deepseekAccount.inferenceOrigin` | 主机是 `api.deepseek.com` 才是官方直连。**provider 名叫什么不重要** |
+| 端点目录 | `ctx.llm.listModels(provider)` | 端点自己公布的型号清单里有没有它（账户路由的目录来自 DeepSeek 平台 `/models`） |
+| 端点元数据 | `ctx.llm.resolveModelInfo(provider, model)` | 端点解析出的真名、上下文窗口、推理档位 |
+| 本机注册 | `ctx.llm.listProviders()` | 这条路由在本机真的注册了吗 |
+
+判定规则：
+
+- 端点主机是官方域名 → **官方直连**（哪怕 provider 叫 `my-gateway`）
+- 端点主机是第三方域名、却挂着官方型号名 → **冒名**（名字是真的，来源不可信，计费未必按官方价）
+- 端点主机是第三方域名、型号名也不在官方价表 → **第三方模型**
+- 拿不到端点信息 → 退回旧的行为特征推断（缓存命中率、推理占比），并在证据里注明「未实测」
+
+界面上每条指纹都带一个徽标：绿色的 `端点 api.deepseek.com` 表示这条结论有实测支撑，灰色的 `推断` 表示只是推断。指纹区标题还会写「N/M 条经端点实测」。
+
+探测是**后台预热 + 10 分钟缓存**：面板每 12 秒轮询一次 summary，不能让它等网络，所以第一次可能显示「推断」，下一次刷新就变成「端点实测」。
+
 ## 变更
 
+- **0.31.0**：模型指纹改为**实测优先**——新增 `lib/identity.js`，向宿主问端点主机（settings 里的真实 `baseURL` / 账户路由的 `inferenceOrigin`）、端点目录（`ctx.llm.listModels`）、端点元数据（`ctx.llm.resolveModelInfo`）与本机注册情况（`ctx.llm.listProviders`）。判定不再按 provider 名猜：端点主机是官方域名才算官方直连，第三方域名挂官方型号名判「冒名」。拿不到事实时退回行为特征推断并标注「未实测」；界面给每条指纹加实测徽标与「N/M 条经端点实测」计数。探测后台预热、缓存 10 分钟，不阻塞 12 秒一次的 summary 轮询。
 - **0.30.2**：修「页面顶部的分页按钮显示不全」——三处原因一起处理：① 面板本体加 `overflowX: hidden`，某行内容偏宽（长模型名、大数字）不再把整列撑宽、把右侧分页按钮推出可视区；② 分页条整条**永远一行**（`flexWrap: nowrap`），按钮与页码 `flex: none` + `nowrap` 不可压扁，只有「共 N 条」允许收缩并省略号截断；③ 逐轮明细的分页条改为 **sticky**（钉在可视区顶部 + 不透明底色），长列表往下滚时它不会只剩半截。
 - **0.30.1**：修「分页按钮显示不出来」——原来 `pages <= 1` 时 `Pager` 直接退化成一行「共 N 条」返回，**按钮根本不进 DOM**；而模型指纹每页 8 条、明细每页 10 轮，日常只有 1～3 个模型、不到 11 轮，**永远落在只有一页这一档**，于是分页按钮从来没出现过。现在分页条**始终渲染**（单页时按钮置灰但保留、页码显示 1 / 1、注明「仅 1 页」）；置灰态 opacity 从 0.45 提到 0.6 且文字改用 `theme.dim`（深色主题下 0.45 近乎隐形）；逐轮明细的折叠标题补上页数（`明细（45 轮 / 90 条 · 5 页）`），展开前就知道有分页。
 - **0.30.0**：模型形象换成**真正的鲸鱼娘立绘**（社区二创，444×444 透明 PNG，黑发女仆 + 鲸鱼耳尾），来自 `dsh-deep-whale` 皮肤的 `status-character/neutral.png`，raw 直链引用；渲染改用 `<img>` + `object-fit: contain`（此前用 background + cover 会把**全身立绘裁成中间一块**，看不出是谁）。README 补齐素材的**署名链与许可**（一创 上善 → 二创 Small-tailqwq，CC BY-NC-SA 4.0）。

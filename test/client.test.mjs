@@ -961,3 +961,31 @@ test('分页条在窄屏不裁切：整条一行、按钮不可压扁、统计�
   const panel = JSON.stringify([exports.__panel({ open: true, onClose: () => {} })])
   assert.match(panel, /"overflowX":"hidden"/)
 })
+
+test('指纹实测徽标：端点主机显示、推断显示「推断」', async () => {
+  const record = await loadClientBundle()
+  const exports = record.factory((id) => {
+    if (id === 'react') return recordingReact()
+    throw new Error(`unexpected require: ${id}`)
+  })
+  const { MeasuredBadge, FingerprintBlock } = exports.__fingerprint
+
+  const official = JSON.stringify([
+    MeasuredBadge({ measured: { endpointKnown: true, endpointHost: 'api.deepseek.com', endpointKind: 'official' } }),
+  ])
+  assert.match(official, /api\.deepseek\.com/)
+
+  const inferred = JSON.stringify([MeasuredBadge({ measured: { endpointKnown: false } })])
+  assert.match(inferred, /推断/)
+
+  // 指纹区标题写明有几条经端点实测
+  const block = JSON.stringify([
+    FingerprintBlock({
+      fingerprints: [
+        { key: 'a/m1', tone: 'ok', label: '官方直连', measured: { endpointKnown: true, endpointHost: 'api.deepseek.com' }, evidence: [] },
+        { key: 'b/m2', tone: 'warn', label: '第三方模型', measured: { endpointKnown: false }, evidence: [] },
+      ],
+    }),
+  ])
+  assert.match(block, /1\/2 条经端点实测/)
+})
