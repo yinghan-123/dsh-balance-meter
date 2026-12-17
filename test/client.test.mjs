@@ -926,7 +926,7 @@ test('分页条始终可见：单页也渲染置灰按钮，折叠标题里带�
   assert.match(collapsed, /明细（3 轮/)
 })
 
-test('分页条在窄屏不裁切：整条一行、按钮不可压扁、统计文字可省略', async () => {
+test('分页条在窄屏不裁切：Grid 三列、按钮不可压扁、统计文字独占一行', async () => {
   const record = await loadClientBundle()
   const exports = record.factory((id) => {
     if (id === 'react') return recordingReact()
@@ -934,19 +934,20 @@ test('分页条在窄屏不裁切：整条一行、按钮不可压扁、统计�
   })
 
   const tree = JSON.stringify([exports.__pager({ total: 20, page: 1, pageSize: 8, onPage: () => {} })])
-  // 整条永远一行：不换行就不会出现「按钮被挤到第二行只露半截」
-  assert.match(tree, /"flexWrap":"nowrap"/)
-  // 按钮与页码不可被压缩
-  assert.match(tree, /"flex":"0 0 auto"/)
+  // Grid 三列：按钮 / 可收缩页码 / 按钮。auto 列永不被压扁，minmax(0,1fr) 只让页码收缩。
+  assert.match(tree, /"display":"grid"/)
+  assert.match(tree, /"gridTemplateColumns":"auto minmax\(0, 1fr\) auto"/)
+  // 按钮与页码不换行
   assert.match(tree, /"whiteSpace":"nowrap"/)
-  // 唯一可压缩的是统计文字，且用省略号兜底
-  assert.match(tree, /"flex":"0 1 auto"/)
+  // 页码可收缩并省略号截断
   assert.match(tree, /"textOverflow":"ellipsis"/)
+  // 「共 N 条」独占第二行，不与导航抢宽度
+  assert.match(tree, /"gridColumn":"1 \/ -1"/)
   // 容器允许收缩，避免撑破父级
   assert.match(tree, /"minWidth":0/)
   assert.match(tree, /"maxWidth":"100%"/)
 
-  // 明细页的分页条是 sticky 的：长列表往下滚时它钉在顶部，不会只剩半截
+  // 明细页：分页条**不吸附**（sticky 会被面板圆角切掉顶部），首尾各一份
   const detail = JSON.stringify([
     exports.__detailTable({
       turns: [1, 2, 3].map((turn) => ({ turn, input: 10, output: 1, cost: 0.001 })),
@@ -954,8 +955,10 @@ test('分页条在窄屏不裁切：整条一行、按钮不可压扁、统计�
       open: true,
     }),
   ])
-  assert.match(detail, /"position":"sticky"/)
-  assert.match(detail, /"background":"var\(--dsw-alias-bg-base, #fff\)"/)
+  assert.ok(!detail.includes('"position":"sticky"'), '分页条不应吸附（会被面板圆角切掉）')
+  // 首尾各一个分页条：翻到列表底部也能翻页
+  const pagerCount = (detail.match(/data-balance-pager/g) ?? []).length
+  assert.equal(pagerCount, 2)
 
   // 面板本体横向不滚动：宽内容不会把右侧分页按钮推出可视区
   const panel = JSON.stringify([exports.__panel({ open: true, onClose: () => {} })])
