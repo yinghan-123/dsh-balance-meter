@@ -42,6 +42,31 @@ function fakeRequire() {
   }
 }
 
+/**
+ * 图表组件按「今天」往前推 N 天生成窗口轴（见 lib/client.js 的 DailyTrend /
+ * HitRateTrend）：数据日期落在窗口外就等于没有数据，组件会按设计不画该点。
+ *
+ * 所以测试不能写死日期——写死的日期早晚会过期，测试会莫名其妙地失败。
+ * 这里统一用「今天往前推 N 天」算出相对日期，让用例永远落在窗口内。
+ */
+function dayKeyOffset(daysAgo = 0) {
+  const day = new Date()
+  day.setDate(day.getDate() - daysAgo)
+  return `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`
+}
+
+/** 轴标上的「M/D」：和 labelOfDay 的输出格式一致。 */
+function monthDayOffset(daysAgo = 0) {
+  const day = new Date()
+  day.setDate(day.getDate() - daysAgo)
+  return `${day.getMonth() + 1}/${day.getDate()}`
+}
+
+/** 把动态文本安全地塞进 RegExp：斜杠等字符要转义，否则会被当成语法。 */
+function escapeRegExp(text) {
+  return String(text).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
 test('client bundle 注册为 dsh-balance-meter', async () => {
   const record = await loadClientBundle()
   assert.equal(record.id, 'dsh-balance-meter')
@@ -397,13 +422,15 @@ test('图表组件能渲染：有数据/空数据都不抛错、不吐 NaN', asy
   })
   const { DailyTrend, HourlyTrend } = exports.__chart
 
+  // 数据放在「今天」：组件按今天往前推 7 天生成窗口轴，写死的日期早就过期了。
+  const today = dayKeyOffset(0)
   const history = [
-    { date: '2026-12-07', input: 1000, cacheRead: 4000, output: 500, cost: 0.02, calls: 3, hitRate: 0.8 },
+    { date: today, input: 1000, cacheRead: 4000, output: 500, cost: 0.02, calls: 3, hitRate: 0.8 },
   ]
-  const trend = DailyTrend({ history, days: 7, onDays: () => {}, selected: '2026-12-07', onSelect: () => {} })
+  const trend = DailyTrend({ history, days: 7, onDays: () => {}, selected: today, onSelect: () => {} })
   const trendTree = JSON.stringify([trend])
   assert.match(trendTree, /按日趋势/)
-  assert.match(trendTree, /12\/07/)
+  assert.match(trendTree, new RegExp(escapeRegExp(monthDayOffset(0))))
   assert.match(trendTree, /峰值/)
   assert.ok(!trendTree.includes('NaN'), '图表里不能出现 NaN')
   assert.ok(!trendTree.includes('Infinity'), '图表里不能出现 Infinity')
@@ -591,8 +618,9 @@ test('新增图表：费用构成环形、模型占比环形、命中率折线',
   assert.match(JSON.stringify([LineChart({ points: [{ label: 'x', value: 1 }] })]), /数据不足/)
 
   // 命中率趋势：700/(300+700) = 70.0%
+  // 日期取「今天」：命中率趋势也按今天往前推 N 天生成窗口轴。
   const trend = JSON.stringify([
-    HitRateTrend({ history: [{ date: '2026-12-09', input: 300, cacheRead: 700, output: 10 }], days: 7, onDays: () => {} }),
+    HitRateTrend({ history: [{ date: dayKeyOffset(0), input: 300, cacheRead: 700, output: 10 }], days: 7, onDays: () => {} }),
   ])
   assert.match(trend, /70\.0%/)
   assert.match(trend, /缓存命中率趋势/)
@@ -693,10 +721,12 @@ test('按模型分段：图表可切分段口径，模型颜色稳定', async ()
   assert.equal(segments[5].value, 11 + 6) // m6(10+1) + m7(5+1)
 
   // 切换到「按模型」时，柱子按模型分段
-  const byDayModel = [{ date: '2026-12-09', models: [{ key: 'deepseek/flash', input: 100, cacheRead: 0, output: 10 }] }]
+  // 日期取「今天」：按日趋势按今天往前推 N 天生成窗口轴。
+  const today = dayKeyOffset(0)
+  const byDayModel = [{ date: today, models: [{ key: 'deepseek/flash', input: 100, cacheRead: 0, output: 10 }] }]
   const tree = JSON.stringify([
     DailyTrend({
-      history: [{ date: '2026-12-09', input: 100, cacheRead: 0, output: 10, cost: 0.01, calls: 1 }],
+      history: [{ date: today, input: 100, cacheRead: 0, output: 10, cost: 0.01, calls: 1 }],
       byDayModel,
       days: 7,
       onDays: () => {},
