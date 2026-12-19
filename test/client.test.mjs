@@ -125,6 +125,20 @@ function recordingReact() {
   }
 }
 
+/** 当前日期往前 offset 天的 YYYY-MM-DD：图表窗口按「今天」起算，测试数据不能写死。 */
+function recentDate(offset) {
+  const d = new Date()
+  d.setDate(d.getDate() - offset)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+/** 当前日期往前 offset 天的月/日标签（如 12/17）。 */
+function recentLabel(offset) {
+  const d = new Date()
+  d.setDate(d.getDate() - offset)
+  return `${d.getMonth() + 1}/${d.getDate()}`
+}
+
 function payloadWith(turns, steps) {
   const empty = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, reasoning: 0, calls: 0, cost: 0 }
   return {
@@ -397,13 +411,14 @@ test('图表组件能渲染：有数据/空数据都不抛错、不吐 NaN', asy
   })
   const { DailyTrend, HourlyTrend } = exports.__chart
 
+  const day = recentDate(2)
   const history = [
-    { date: '2026-12-07', input: 1000, cacheRead: 4000, output: 500, cost: 0.02, calls: 3, hitRate: 0.8 },
+    { date: day, input: 1000, cacheRead: 4000, output: 500, cost: 0.02, calls: 3, hitRate: 0.8 },
   ]
-  const trend = DailyTrend({ history, days: 7, onDays: () => {}, selected: '2026-12-07', onSelect: () => {} })
+  const trend = DailyTrend({ history, days: 7, onDays: () => {}, selected: day, onSelect: () => {} })
   const trendTree = JSON.stringify([trend])
   assert.match(trendTree, /按日趋势/)
-  assert.match(trendTree, /12\/07/)
+  assert.ok(trendTree.includes(recentLabel(2)), `按日趋势应画出今天附近的日期 ${recentLabel(2)}`)
   assert.match(trendTree, /峰值/)
   assert.ok(!trendTree.includes('NaN'), '图表里不能出现 NaN')
   assert.ok(!trendTree.includes('Infinity'), '图表里不能出现 Infinity')
@@ -592,7 +607,7 @@ test('新增图表：费用构成环形、模型占比环形、命中率折线',
 
   // 命中率趋势：700/(300+700) = 70.0%
   const trend = JSON.stringify([
-    HitRateTrend({ history: [{ date: '2026-12-09', input: 300, cacheRead: 700, output: 10 }], days: 7, onDays: () => {} }),
+    HitRateTrend({ history: [{ date: recentDate(2), input: 300, cacheRead: 700, output: 10 }], days: 7, onDays: () => {} }),
   ])
   assert.match(trend, /70\.0%/)
   assert.match(trend, /缓存命中率趋势/)
@@ -693,10 +708,10 @@ test('按模型分段：图表可切分段口径，模型颜色稳定', async ()
   assert.equal(segments[5].value, 11 + 6) // m6(10+1) + m7(5+1)
 
   // 切换到「按模型」时，柱子按模型分段
-  const byDayModel = [{ date: '2026-12-09', models: [{ key: 'deepseek/flash', input: 100, cacheRead: 0, output: 10 }] }]
+  const byDayModel = [{ date: recentDate(2), models: [{ key: 'deepseek/flash', input: 100, cacheRead: 0, output: 10 }] }]
   const tree = JSON.stringify([
     DailyTrend({
-      history: [{ date: '2026-12-09', input: 100, cacheRead: 0, output: 10, cost: 0.01, calls: 1 }],
+      history: [{ date: recentDate(2), input: 100, cacheRead: 0, output: 10, cost: 0.01, calls: 1 }],
       byDayModel,
       days: 7,
       onDays: () => {},
@@ -991,4 +1006,96 @@ test('指纹实测徽标：端点主机显示、推断显示「推断」', async
     }),
   ])
   assert.match(block, /1\/2 条经端点实测/)
+})
+
+test('窄屏显示：助手用量条可换行，底部入口按钮不再溢出', async () => {
+  const record = await loadClientBundle()
+  const exports = record.factory((id) => {
+    if (id === 'react') return recordingReact()
+    throw new Error(`unexpected require: ${id}`)
+  })
+  globalThis.fetch = async () => ({
+    ok: true,
+    status: 200,
+    text: async () =>
+      JSON.stringify(
+        payloadWith(
+          [{ turn: 1, input: 100, output: 10, cost: 0.001, calls: 1 }],
+          [{ messageId: 'm1', turn: 1, input: 100, output: 10, cost: 0.001 }],
+        ),
+      ),
+  })
+  const components = new Map()
+  const disposers = []
+  const ctx = {
+    slots: {
+      inject: (_name, callback) => callback(),
+      register: (spec, component) => {
+        components.set(spec.name, component)
+        return () => {}
+      },
+    },
+    effect: (callback) => {
+      const dispose = callback()
+      if (typeof dispose === 'function') disposers.push(dispose)
+    },
+  }
+  exports.apply(ctx)
+  await new Promise((resolve) => setTimeout(resolve, 30))
+  for (const dispose of disposers) dispose()
+
+  // 助手消息动作行里的用量条：容器允许换行、不超出可用宽度；各段不拆词。
+  const stepUsage = components.get('conversation.chat.assistant-actions')
+  const stepTree = JSON.stringify(stepUsage({ messageId: 'm1', sessionId: 's1' }))
+  assert.match(stepTree, /"flexWrap":"wrap"/)
+  assert.match(stepTree, /"maxWidth":"100%"/)
+  assert.match(stepTree, /"minWidth":0/)
+  assert.match(stepTree, /"whiteSpace":"nowrap"/)
+
+  // 底部入口：不能 width:100% 把 dock 挤到两侧溢出；尾部只有可收缩的主文案，
+  // 版本号改为窄屏可隐藏的节点，冗余的「用量 · 官方资料」标签已移除。
+  assert.equal(typeof exports.__dockEntry, 'function')
+  const dockTree = JSON.stringify(exports.__dockEntry({}))
+  assert.match(dockTree, /data-balance-dock-entry/)
+  assert.match(dockTree, /"flex":"1 1 auto"/)
+  assert.match(dockTree, /"minWidth":0/)
+  assert.match(dockTree, /"maxWidth":"100%"/)
+  assert.match(dockTree, /data-balance-dock-version/)
+  assert.ok(!dockTree.includes('"width":"100%"'), '底部入口不能写死 width:100%')
+  assert.ok(!dockTree.includes('用量 · 官方资料'), '窄屏不再渲染冗余的尾部标签')
+})
+
+test('窄屏显示：只给包含本插件用量条的动作行注入换行样式', async () => {
+  const record = await loadClientBundle()
+  const styles = []
+  const originalDocument = globalThis.document
+  globalThis.document = {
+    head: { appendChild: (element) => styles.push(element) },
+    createElement: (tag) => ({ tagName: tag, dataset: {}, textContent: '' }),
+  }
+  try {
+    globalThis.fetch = async () => ({ ok: false, status: 503, json: async () => ({}) })
+    const exports = record.factory((id) => {
+      if (id === 'react') return recordingReact()
+      throw new Error(`unexpected require: ${id}`)
+    })
+    const ctx = {
+      slots: {
+        inject: (_name, callback) => callback(),
+        register: () => () => {},
+      },
+      effect: (callback) => {
+        const dispose = callback()
+        if (typeof dispose === 'function') dispose()
+      },
+    }
+    exports.apply(ctx)
+    assert.equal(styles.length, 1)
+    assert.match(styles[0].textContent, /div:has\(> \[data-balance-step-usage\]\)/)
+    assert.match(styles[0].textContent, /flex-wrap:wrap!important/)
+    assert.match(styles[0].textContent, /data-balance-dock-version/)
+  } finally {
+    if (originalDocument === undefined) delete globalThis.document
+    else globalThis.document = originalDocument
+  }
 })
