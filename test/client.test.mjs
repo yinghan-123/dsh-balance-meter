@@ -238,24 +238,26 @@ test('每条最终回复都显示自己的用量', async () => {
   for (const messageId of ['m1', 'm2', 'm3']) {
     const tree = JSON.stringify(stepUsage({ messageId, sessionId: 's1' }))
     assert.match(tree, /data-balance-step-usage/)
-    // 0.23.4：行内直接给输入/输出，并带一个口径提示按钮
-    assert.match(tree, /输入/)
-    assert.match(tree, /输出/)
-    assert.match(tree, /\?/)
+    // 默认收起：只显示「计费 ¥x ▾」触发按钮，不再把长明细平铺在动作行里。
+    assert.match(tree, /data-balance-step-trigger/)
+    assert.match(tree, /"计费"/)
+    assert.match(tree, /¥/)
+    assert.ok(!tree.includes('data-balance-step-menu'), '收起时不应渲染下拉菜单')
+    assert.ok(!tree.includes('未命中'), '收起时不应平铺明细文字')
   }
   // 不存在的消息安静返回 null。
   assert.equal(stepUsage({ messageId: 'nope', sessionId: 's1' }), null)
 })
 
-test('单条消息口径：输入 = 未命中 + 缓存命中，提示态显示命中明细', async () => {
+test('单条消息口径：下拉菜单打开后显示输入 = 未命中 + 缓存命中与命中率', async () => {
   const record = await loadClientBundle()
-  // 提示态的 useState 直接给 true：手机上没有 hover，这行文本是唯一出口。
-  const tipReact = {
+  // 打开态：useState 直接给 true（open=true，定位状态 pos 也会是 true，但定位缺省值仍可用）。
+  const openReact = {
     ...recordingReact(),
     useState: (init) => [typeof init === 'function' ? init() : true, () => {}],
   }
   const exports = record.factory((id) => {
-    if (id === 'react') return tipReact
+    if (id === 'react') return openReact
     throw new Error(`unexpected require: ${id}`)
   })
 
@@ -298,11 +300,16 @@ test('单条消息口径：输入 = 未命中 + 缓存命中，提示态显示�
 
   const stepUsage = components.get('conversation.chat.assistant-actions')
   const tree = JSON.stringify(stepUsage({ messageId: 'm1', sessionId: 's1' }))
-  assert.match(tree, /data-balance-step-tip/)
+  // 触发按钮 + 打开的下拉菜单（无 document 时退化为原地渲染，便于断言）。
+  assert.match(tree, /data-balance-step-trigger/)
+  assert.match(tree, /data-balance-step-menu/)
+  assert.match(tree, /"role":"menu"/)
+  assert.match(tree, /本轮计费/)
   assert.match(tree, /命中/)
-  assert.match(tree, /70\.0%/)
   assert.match(tree, /未命中/)
-  assert.match(tree, /×/)
+  assert.match(tree, /缓存命中率/)
+  assert.match(tree, /70\.0%/)
+  assert.match(tree, /¥0\.002/)
 })
 
 test('会话统计折叠：轮/步/耗时/命中率/上下文', async () => {
