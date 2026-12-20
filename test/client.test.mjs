@@ -97,8 +97,12 @@ test('apply 注册每条用量、覆盖原生统计、底部入口与面板', as
     .map((item) => item.spec.id)
   assert.deepEqual(dockIds, ['activity', 'usage', 'balance-meter'])
   for (const id of ['activity', 'usage']) {
-    const component = registrations.find((item) => item.spec?.id === id)?.component
-    assert.equal(component(), null)
+    const entry = registrations.find((item) => item.spec?.id === id)
+    assert.equal(entry?.component(), null)
+    // list 槽「lowest renders」：同 id cell 里只有 priority 最低的条目渲染。官方药丸是默认
+    // priority 0，要用 null 隐藏它，priority 必须比 0 低（负值）；用更高值（如以前的 100）
+    // 反而被官方的 0 遮蔽，药丸永远藏不掉。
+    assert.ok(entry?.spec?.priority < 0, `${id} replacement priority must be < 0 to shadow the native pill`)
   }
   for (const item of registrations.filter((entry) => entry.spec)) {
     // activity 是刻意复用的官方 cell id，其余是自己的 id。
