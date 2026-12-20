@@ -336,6 +336,7 @@ node tools/verify-cost.mjs <projcache目录> ./lib
 
 ## 变更
 
+- **0.31.10**：**会话统计卡片的两条上下文条合并为一条**——原先是「占用率进度条」+「系统/工具/消息堆叠明细条」两条；现在合并为一条堆叠条：有构成数据时按系统/工具/消息三段配色分段（合计填充=占用率），无构成数据时退化为单段显示总占用。下方三行 token 明细保留。
 - **0.31.9**：**原生上下文统计（ContextMeter）功能移入插件**——原生的上下文占用圆环写死在 InputBar、不在槽位，无法用槽位替换移除。现在插件「会话统计」卡片接管它的全部功能：在已有的占用率（已用/窗口/百分比）之外，新增堆叠色条 + 系统提示/工具/对话消息三行 token 明细（读 `contextBreakdown` 投影）；同时注入 CSS 隐藏原生 ContextMeter（命中其 `--dsh-context` 锚点内联样式与 dock 内唯一 `aria-haspopup` 按钮）。底部入口与面板其余功能不变。
 - **0.31.8**：**真正隐藏底部原生 dock 药丸（修复上一版无效）**——0.31.7 把 id 改对成 `activity`/`usage` 后仍没隐藏掉。根因在 slots 的遮蔽规则：list 槽里同 id 条目构成一个 cell，`SlotCore.register` 按 **priority 升序**入库，`entriesOfSlot` 取每个 cell 的**首个（即 priority 最低）**条目渲染（「lowest renders」）。官方药丸用默认 `priority: 0`，插件的 null 却用 `priority: 100`（更高）——排序后官方的 0 在前、官方药丸渲染，null 被遮蔽丢弃。现改为 `priority: -1`（低于 0），null 成为 cell 最低者、渲染成空，从而挤掉官方药丸。测试新增「替换 priority 必须 < 0」断言防回归。
 - **0.31.7**：**移除底部重复的原生组件**——插件此前想用 `stats`/`usage` 两个 id 注册 null 来隐藏输入框下方的官方 dock 药丸，但官方 `activity` 药丸（轮/步/耗时/缓存命中）的 id 被误写成不存在的 `stats`，导致它从未被隐藏、与本插件底部入口并存成「重复的原生组件」。对照 0.3.0 核心（`dsh-client-ui-chat` 的 `apply.ts`）确认：官方 `conversation.composer.dock` 只注册 `activity` 与 `usage`（token 用量）两个药丸。现改为替换 `activity`/`usage`，两个原生药丸都被隐藏，底部只保留插件自己的入口。
