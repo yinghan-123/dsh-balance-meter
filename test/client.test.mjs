@@ -238,9 +238,9 @@ test('每条最终回复都显示自己的用量', async () => {
   for (const messageId of ['m1', 'm2', 'm3']) {
     const tree = JSON.stringify(stepUsage({ messageId, sessionId: 's1' }))
     assert.match(tree, /data-balance-step-usage/)
-    // 默认收起：只显示「计费 ¥x ▾」触发按钮，不再把长明细平铺在动作行里。
+    // 默认收起：紧凑金额触发按钮（¥x ▾，无边框），aria-label 标明「本轮计费」；不平铺长明细。
     assert.match(tree, /data-balance-step-trigger/)
-    assert.match(tree, /"计费"/)
+    assert.match(tree, /本轮计费/)
     assert.match(tree, /¥/)
     assert.ok(!tree.includes('data-balance-step-menu'), '收起时不应渲染下拉菜单')
     assert.ok(!tree.includes('未命中'), '收起时不应平铺明细文字')
